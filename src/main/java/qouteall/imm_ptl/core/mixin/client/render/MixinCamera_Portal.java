@@ -85,7 +85,7 @@ public abstract class MixinCamera_Portal implements IEPortalCamera {
         new Vector3f(0, 1, 0).rotate(rotation, up);
         new Vector3f(-1, 0, 0).rotate(rotation, left);
         // approximate euler angles, only used for things like chunk visibility update thresholds and billboards
-        xRot = (float) java.lang.Math.toDegrees(java.lang.Math.asin(-forwards.y));
+        xRot = (float) java.lang.Math.toDegrees(java.lang.Math.asin(java.lang.Math.clamp(-forwards.y, -1.0f, 1.0f)));
         yRot = (float) java.lang.Math.toDegrees(java.lang.Math.atan2(-forwards.x, forwards.z));
         cullFrustum = newFrustum;
         matrixPropertiesDirty |= 3;

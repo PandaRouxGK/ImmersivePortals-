@@ -8,6 +8,11 @@
     "iris.MixinIrisCommonUniforms",
     "iris.MixinIrisShaderCreator",
     "iris.MixinIrisHandRenderer",
+    "voxy.MixinVoxyRenderSystem",
+    "voxy.MixinVoxyIrisPipelineData",
+    "voxy.MixinVoxyLevelRenderer",
+    "entityculling.MixinEntityCullingHelper",
+    "entityculling.MixinEntityCullingBlockEntity",
     "voicechat.MixinVoiceChatAudioChannel"
   ],
   "mixins": [

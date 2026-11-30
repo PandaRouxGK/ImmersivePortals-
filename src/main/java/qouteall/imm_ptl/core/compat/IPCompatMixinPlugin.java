@@ -31,7 +31,26 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
     private static final Logger LOGGER = LoggerFactory.getLogger("IPCompatMixinPlugin");
 
     private static final String IRIS_MIXIN_PACKAGE = "qouteall.imm_ptl.core.compat.mixin.iris.";
+    private static final String VOXY_MIXIN_PACKAGE = "qouteall.imm_ptl.core.compat.mixin.voxy.";
+    private static final String ENTITYCULLING_MIXIN_PACKAGE = "qouteall.imm_ptl.core.compat.mixin.entityculling.";
     private static final String IRIS_SUPPORTED = ">=1.11.0 <1.12.0";
+
+    private static final String VOXY_SETUP_VIEWPORT_DESC =
+        "(Lorg/joml/Matrix4fc;Lorg/joml/Matrix4fc;Lnet/caffeinemc/mods/sodium/client/util/FogParameters;IIDDD)"
+            + "Lme/cortex/voxy/client/core/rendering/Viewport;";
+    private static final String VOXY_RENDER_OPAQUE_DESC =
+        "(Lme/cortex/voxy/client/core/rendering/Viewport;II)V";
+    private static final String VOXY_BUILD_PIPELINE_DESC =
+        "(Lnet/irisshaders/iris/pipeline/IrisRenderingPipeline;Lme/cortex/voxy/client/iris/IrisShaderPatch;"
+            + "Lnet/irisshaders/iris/uniforms/custom/CustomUniforms;"
+            + "Lnet/irisshaders/iris/gl/buffer/ShaderStorageBufferHolder;)"
+            + "Lme/cortex/voxy/client/iris/IrisVoxyRenderPipelineData;";
+    private static final String LEVEL_RENDERER_RENDER_DESC =
+        "(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;Lnet/minecraft/client/DeltaTracker;Z"
+            + "Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lorg/joml/Matrix4fc;"
+            + "Lcom/mojang/blaze3d/buffers/GpuBufferSlice;Lorg/joml/Vector4f;Z)V";
+    private static final String EC_IGNORES_CULLING_DESC =
+        "(Lnet/minecraft/world/entity/Entity;)Z";
 
     private static final String WORLD_RENDERING_PIPELINE = "Lnet/irisshaders/iris/pipeline/WorldRenderingPipeline;";
     private static final String TRANSFORM_PATCHER = "net/irisshaders/iris/pipeline/transform/TransformPatcher";
@@ -71,6 +90,12 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
         FabricLoader fabricLoader = FabricLoader.getInstance();
         if (mixinClassName.startsWith(IRIS_MIXIN_PACKAGE)) {
             return shouldApplyIrisMixin(targetClassName, mixinClassName);
+        }
+        if (mixinClassName.startsWith(VOXY_MIXIN_PACKAGE)) {
+            return shouldApplyVoxyMixin(fabricLoader, targetClassName, mixinClassName);
+        }
+        if (mixinClassName.startsWith(ENTITYCULLING_MIXIN_PACKAGE)) {
+            return shouldApplyEntityCullingMixin(fabricLoader, targetClassName, mixinClassName);
         }
 
         // optional integrations from the 26.3 fork by Kurokekkon
@@ -168,6 +193,80 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
         }
         if (!ok) {
             LOGGER.warn("Not applying {}: its target members in {} do not match this Iris version", mixinClassName, targetClassName);
+        }
+        return ok;
+    }
+
+    private static boolean shouldApplyVoxyMixin(
+        FabricLoader fabricLoader, String targetClassName, String mixinClassName
+    ) {
+        if (!fabricLoader.isModLoaded("voxy")) {
+            return false;
+        }
+        String simpleName = mixinClassName.substring(VOXY_MIXIN_PACKAGE.length());
+        if ("MixinVoxyIrisPipelineData".equals(simpleName) && !fabricLoader.isModLoaded("iris")) {
+            return false;
+        }
+        boolean ok;
+        try {
+            var bytecode = MixinService.getService().getBytecodeProvider();
+            ok = switch (simpleName) {
+                case "MixinVoxyRenderSystem" -> {
+                    ClassNode node = bytecode.getClassNode(targetClassName);
+                    yield hasMethod(node, "setupViewport", VOXY_SETUP_VIEWPORT_DESC)
+                        && hasMethod(node, "renderOpaque", VOXY_RENDER_OPAQUE_DESC);
+                }
+                case "MixinVoxyIrisPipelineData" -> {
+                    ClassNode node = bytecode.getClassNode(targetClassName);
+                    yield hasMethod(node, "buildPipeline", VOXY_BUILD_PIPELINE_DESC);
+                }
+                case "MixinVoxyLevelRenderer" -> {
+                    ClassNode voxyMixin = bytecode.getClassNode("me.cortex.voxy.client.mixin.minecraft.MixinLevelRenderer");
+                    ClassNode levelRenderer = bytecode.getClassNode(targetClassName);
+                    yield hasMethod(voxyMixin, "voxy$createRenderer", "()V")
+                        && hasMethod(levelRenderer, "render", LEVEL_RENDERER_RENDER_DESC);
+                }
+                default -> false;
+            };
+        }
+        catch (Throwable e) {
+            LOGGER.warn("Cannot inspect {} for {}", targetClassName, mixinClassName, e);
+            ok = false;
+        }
+        if (!ok) {
+            LOGGER.warn("Not applying {}: its target members do not match this Voxy version", mixinClassName);
+        }
+        return ok;
+    }
+
+    private static boolean shouldApplyEntityCullingMixin(
+        FabricLoader fabricLoader, String targetClassName, String mixinClassName
+    ) {
+        if (!fabricLoader.isModLoaded("entityculling")) {
+            return false;
+        }
+        String simpleName = mixinClassName.substring(ENTITYCULLING_MIXIN_PACKAGE.length());
+        boolean ok;
+        try {
+            var bytecode = MixinService.getService().getBytecodeProvider();
+            ok = switch (simpleName) {
+                case "MixinEntityCullingHelper" -> {
+                    ClassNode node = bytecode.getClassNode(targetClassName);
+                    yield hasMethod(node, "ignoresCulling", EC_IGNORES_CULLING_DESC);
+                }
+                case "MixinEntityCullingBlockEntity" -> {
+                    ClassNode cullableMixin = bytecode.getClassNode("dev.tr7zw.entityculling.mixin.CullableMixin");
+                    yield hasMethod(cullableMixin, "isForcedVisible", "()Z");
+                }
+                default -> false;
+            };
+        }
+        catch (Throwable e) {
+            LOGGER.warn("Cannot inspect {} for {}", targetClassName, mixinClassName, e);
+            ok = false;
+        }
+        if (!ok) {
+            LOGGER.warn("Not applying {}: its target members do not match this EntityCulling version", mixinClassName);
         }
         return ok;
     }

@@ -97,13 +97,25 @@ public abstract class MixinMinecraftServer
     
     @Override
     public void dimlib_addDimensionToWorldMap(ResourceKey<Level> dim, ServerLevel world) {
+        Map<ResourceKey<Level>, ServerLevel> oldMap = this.levels;
+        if (oldMap != null && oldMap.getClass() != LinkedHashMap.class) {
+            // Preserve custom Map wrappers installed by other mods (e.g. mc-worlds LazyLevelMap)
+            try {
+                oldMap.put(dim, world);
+                return;
+            }
+            catch (UnsupportedOperationException ignored) {
+                // Fall back to copy-on-write replacement if the wrapper is unmodifiable
+            }
+        }
+        
         // use read-copy-update to avoid concurrency issues
         LinkedHashMap<ResourceKey<Level>, ServerLevel> newMap =
             Maps.<ResourceKey<Level>, ServerLevel>newLinkedHashMap();
         
-        Map<ResourceKey<Level>, ServerLevel> oldMap = this.levels;
-        
-        newMap.putAll(oldMap);
+        if (oldMap != null) {
+            newMap.putAll(oldMap);
+        }
         newMap.put(dim, world);
         
         this.levels = newMap;
@@ -111,15 +123,27 @@ public abstract class MixinMinecraftServer
     
     @Override
     public void dimlib_removeDimensionFromWorldMap(ResourceKey<Level> dimension) {
+        Map<ResourceKey<Level>, ServerLevel> oldMap = this.levels;
+        if (oldMap != null && oldMap.getClass() != LinkedHashMap.class) {
+            // Preserve custom Map wrappers installed by other mods (e.g. mc-worlds LazyLevelMap)
+            try {
+                oldMap.remove(dimension);
+                return;
+            }
+            catch (UnsupportedOperationException ignored) {
+                // Fall back to copy-on-write replacement if the wrapper is unmodifiable
+            }
+        }
+        
         // use read-copy-update to avoid concurrency issues
         LinkedHashMap<ResourceKey<Level>, ServerLevel> newMap =
             Maps.<ResourceKey<Level>, ServerLevel>newLinkedHashMap();
         
-        Map<ResourceKey<Level>, ServerLevel> oldMap = this.levels;
-        
-        for (Map.Entry<ResourceKey<Level>, ServerLevel> entry : oldMap.entrySet()) {
-            if (entry.getKey() != dimension) {
-                newMap.put(entry.getKey(), entry.getValue());
+        if (oldMap != null) {
+            for (Map.Entry<ResourceKey<Level>, ServerLevel> entry : oldMap.entrySet()) {
+                if (!entry.getKey().equals(dimension)) {
+                    newMap.put(entry.getKey(), entry.getValue());
+                }
             }
         }
         

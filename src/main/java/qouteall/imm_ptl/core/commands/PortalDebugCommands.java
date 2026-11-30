@@ -455,7 +455,17 @@ public class PortalDebugCommands {
             .requires(serverCommandSource -> serverCommandSource.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
             .executes(context -> {
                 ServerLevel world = context.getSource().getLevel();
-                Iterable<ChunkHolder> chunkHolders = ((IEChunkMap_Accessor) world.getChunkSource().chunkMap).ip_getChunks().values();
+                var chunksMap = ((IEChunkMap_Accessor) world.getChunkSource().chunkMap).ip_getChunks();
+                if (chunksMap == null || chunksMap.isEmpty()) {
+                    context.getSource().sendSuccess(
+                        () -> Component.literal(
+                            "No chunk holders found in ChunkMap.visibleChunkMap (if C2ME chunk-system rewrite is active, visibleChunkMap is not populated)"
+                        ),
+                        false
+                    );
+                    return 0;
+                }
+                Iterable<ChunkHolder> chunkHolders = chunksMap.values();
                 
                 Object2IntOpenHashMap<TicketType> stat = new Object2IntOpenHashMap<>();
                 for (ChunkHolder chunkHolder : chunkHolders) {

@@ -150,9 +150,17 @@ public abstract class MixinGameRenderer_Portal implements IEGameRendererPortal {
         }
     }
 
-    // the destinations of portals are rendered before the main level is extracted,
+    // the destinations of portals are rendered after window/options state extraction (so Globals UBO gets
+    // fresh screen dimensions on frame 1 / resize) and before the main level is extracted,
     // as every extraction overwrites the shared level render state
-    @Inject(method = "extract", at = @At("HEAD"))
+    @Inject(
+        method = "extract",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/GameRenderer;extractOptions()V",
+            shift = At.Shift.AFTER
+        )
+    )
     private void ip_onBeforeExtract(DeltaTracker deltaTracker, boolean advanceGameTime, CallbackInfo ci) {
         if (minecraft.isGameLoadFinished() && advanceGameTime && minecraft.level != null && minecraft.player != null) {
             // portal wand wireframes (vanilla gizmos, drawn with the level)
@@ -160,6 +168,16 @@ public abstract class MixinGameRenderer_Portal implements IEGameRendererPortal {
         }
         if (minecraft.isGameLoadFinished() && advanceGameTime && minecraft.level != null) {
             PortalViewRenderer.onBeforeExtract((GameRenderer) (Object) this, deltaTracker);
+        }
+    }
+
+    @Inject(method = "close", at = @At("TAIL"))
+    private void ip_closePortalProjectionBuffers(CallbackInfo ci) {
+        for (int i = 0; i < ip_portalProjectionBuffers.length; i++) {
+            if (ip_portalProjectionBuffers[i] != null) {
+                ip_portalProjectionBuffers[i].close();
+                ip_portalProjectionBuffers[i] = null;
+            }
         }
     }
 

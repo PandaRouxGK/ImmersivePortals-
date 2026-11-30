@@ -114,6 +114,15 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
         });
     }
     
+    /**
+     * Overrides Voxy's {@code ICheekyClientChunkCache#voxy$cheekyGetChunk(int, int)} mixed into
+     * {@link ClientChunkCache}, since {@code ImmPtlClientChunkMap} does not populate vanilla's
+     * {@code ClientChunkCache.storage} array. Harmless when Voxy is absent.
+     */
+    public LevelChunk voxy$cheekyGetChunk(int x, int z) {
+        return readChunkMap(chunkMap -> chunkMap.get(ChunkPos.pack(x, z)));
+    }
+    
     public boolean isChunkLoaded(int x, int z) {
         return readChunkMap(chunkMap -> {
             return chunkMap.containsKey(ChunkPos.pack(x, z));

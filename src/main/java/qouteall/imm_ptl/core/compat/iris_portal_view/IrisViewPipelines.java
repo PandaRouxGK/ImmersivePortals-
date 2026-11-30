@@ -131,7 +131,14 @@ public final class IrisViewPipelines {
                     release(VIEWS.keySet().iterator().next());
                 }
                 LOGGER.info("Creating Iris camera pipeline for portal view {} (program set {})", id, dimension);
-                IrisRenderingPipeline pipeline = new IrisRenderingPipeline(pack.getProgramSet(dimension));
+                IrisRenderingPipeline pipeline;
+                qouteall.imm_ptl.core.compat.voxy_compatibility.VoxyCompat.setCreatingIrisViewPipeline(true);
+                try {
+                    pipeline = new IrisRenderingPipeline(pack.getProgramSet(dimension));
+                }
+                finally {
+                    qouteall.imm_ptl.core.compat.voxy_compatibility.VoxyCompat.setCreatingIrisViewPipeline(false);
+                }
                 entry = new Entry(dimension, pipeline);
                 VIEWS.put(id, entry);
             }

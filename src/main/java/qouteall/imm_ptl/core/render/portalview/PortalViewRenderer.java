@@ -97,6 +97,34 @@ public class PortalViewRenderer {
     private static final java.util.List<net.minecraft.client.renderer.CloudRenderer> cloudRendererPool = new java.util.ArrayList<>();
     private static int cloudRenderersUsed = 0;
     private static java.util.Optional<net.minecraft.client.renderer.CloudRenderer.TextureData> cloudTextureData = null;
+    private static volatile boolean cloudTextureReloadPending = false;
+    private static boolean listenersRegistered = false;
+
+    private static void ensureListenersRegistered() {
+        if (listenersRegistered) {
+            return;
+        }
+        listenersRegistered = true;
+        ClientWorldLoader.CLIENT_DIMENSION_DYNAMIC_REMOVE_EVENT.register(PortalViewRenderer::onDimensionRemoved);
+        if (client.getResourceManager() instanceof net.minecraft.server.packs.resources.ReloadableResourceManager reloadable) {
+            reloadable.registerReloadListener(
+                (net.minecraft.server.packs.resources.ResourceManagerReloadListener) rm -> onResourceManagerReload()
+            );
+        }
+    }
+
+    public static void onDimensionRemoved(net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dim) {
+        net.minecraft.client.renderer.Lightmap removed = lightmaps.remove(dim);
+        if (removed != null) {
+            removed.close();
+        }
+        lightmapStates.remove(dim);
+        lightmapFrame.remove(dim);
+    }
+
+    public static void onResourceManagerReload() {
+        cloudTextureReloadPending = true;
+    }
     
     private static net.minecraft.client.renderer.CloudRenderer acquireCloudRenderer() {
         if (cloudRenderersUsed >= cloudRendererPool.size()) {
@@ -131,11 +159,20 @@ public class PortalViewRenderer {
         java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
     private static void endFrameOfViewResources() {
-        // rotating at the start of the next frame puts the fence after all commands of the previous frame
-        for (int i = 0; i < cloudRenderersUsed; i++) {
-            cloudRendererPool.get(i).endFrame();
+        if (cloudTextureReloadPending) {
+            cloudTextureReloadPending = false;
+            cloudTextureData = null;
+            cloudRendererPool.forEach(net.minecraft.client.renderer.CloudRenderer::close);
+            cloudRendererPool.clear();
+            cloudRenderersUsed = 0;
         }
-        cloudRenderersUsed = 0;
+        else {
+            // rotating at the start of the next frame puts the fence after all commands of the previous frame
+            for (int i = 0; i < cloudRenderersUsed; i++) {
+                cloudRendererPool.get(i).endFrame();
+            }
+            cloudRenderersUsed = 0;
+        }
         for (int i = 0; i < fogRenderersUsed; i++) {
             fogRendererPool.get(i).endFrame();
         }
@@ -257,9 +294,8 @@ public class PortalViewRenderer {
     private static boolean shaderPackFrame = false;
     // portal views are rendered through Iris camera pipelines this frame
     private static boolean irisViewsThisFrame = false;
-    // MixinGameRenderer_Portal's hooks around the main LevelRenderer.render ran (require = 0)
+    // MixinGameRenderer_Portal's hook before the main LevelRenderer.render ran (require = 0)
     private static boolean mainLevelHooksSeen = false;
-    private static boolean mainLevelAfterHookSeen = false;
     private static GpuBufferSlice mainLevelProjection = null;
     private static com.mojang.blaze3d.ProjectionType mainLevelProjectionType = null;
     private static boolean afterLevelDrawFailedLogged = false;
@@ -357,7 +393,6 @@ public class PortalViewRenderer {
         GpuBufferSlice levelProjection = mainLevelProjection;
         com.mojang.blaze3d.ProjectionType levelProjectionType = mainLevelProjectionType;
         mainLevelProjection = null;
-        mainLevelAfterHookSeen = true;
         if (!shaderPackFrame || views.isEmpty() || isRenderingViews) {
             return;
         }
@@ -639,8 +674,8 @@ public class PortalViewRenderer {
     public static boolean shouldAddViewPass() {
         if (!isRenderingViews) {
             // with a shader pack the main panes are drawn after LevelRenderer.render (Iris' final pass would
-            // overwrite them), if the hooks around it are installed (require = 0)
-            return !(shaderPackFrame && mainLevelHooksSeen && mainLevelAfterHookSeen);
+            // overwrite them), once ip_beforeMainLevelRender has run (require = 0)
+            return !(shaderPackFrame && mainLevelHooksSeen);
         }
         return !drawListStack.isEmpty();
     }
@@ -735,6 +770,7 @@ public class PortalViewRenderer {
      * level render state.
      */
     public static void onBeforeExtract(GameRenderer gameRenderer, DeltaTracker deltaTracker) {
+        ensureListenersRegistered();
         endFrame();
         frameCounter++;
         viewsRenderedThisFrame = 0;
@@ -843,7 +879,7 @@ public class PortalViewRenderer {
                     if (irisViewsThisFrame) {
                         restoreIrisState = iris.preserveCameraState();
                     }
-                    renderPortalView(gameRenderer, deltaTracker, camera, portal, null, false, views);
+                    renderPortalView(gameRenderer, deltaTracker, camera, portal, null, null, false, views);
                 }
                 catch (Throwable e) {
                     recoverFromFailedView(gameRenderer);
@@ -948,12 +984,15 @@ public class PortalViewRenderer {
 
     private static void renderPortalView(
         GameRenderer gameRenderer, DeltaTracker deltaTracker, Camera camera, Portal portal,
+        @org.jetbrains.annotations.Nullable Matrix4f parentViewMatrix,
         @org.jetbrains.annotations.Nullable Matrix4f parentProjection, boolean parentFlipped, List<PortalView> out
     ) {
         viewDepth++;
         viewsRenderedThisFrame++;
         try {
-            renderPortalViewInner(gameRenderer, deltaTracker, camera, portal, parentProjection, parentFlipped, out);
+            renderPortalViewInner(
+                gameRenderer, deltaTracker, camera, portal, parentViewMatrix, parentProjection, parentFlipped, out
+            );
         }
         finally {
             viewDepth--;
@@ -962,6 +1001,7 @@ public class PortalViewRenderer {
 
     private static void renderPortalViewInner(
         GameRenderer gameRenderer, DeltaTracker deltaTracker, Camera camera, Portal portal,
+        @org.jetbrains.annotations.Nullable Matrix4f parentViewMatrix,
         @org.jetbrains.annotations.Nullable Matrix4f parentProjection, boolean parentFlipped, List<PortalView> out
     ) {
         ClientLevel destWorld = ClientWorldLoader.getOptionalWorld(portal.getDestDim());
@@ -981,165 +1021,181 @@ public class PortalViewRenderer {
             ? acquireIrisTarget(portal.getUUID(), mainTarget.width, mainTarget.height)
             : acquireTarget(mainTarget.width, mainTarget.height);
 
-        Vec3 cameraPos = camera.position();
+        boolean targetCommitted = false;
+        try {
+            Vec3 cameraPos = camera.position();
 
-        // view matrix of the virtual camera: V_B = V_A * M
-        Matrix4f viewA = camera.getViewRotationMatrix(new Matrix4f());
-        Matrix4f transformation = PortalRenderer.getPortalTransformation(portal);
-        Matrix4f viewB = transformation == null ? new Matrix4f(viewA) : viewA.mul(transformation, new Matrix4f());
+            // view matrix of the virtual camera: V_B = V_A * M
+            // For nested views, continue from the parent's full view matrix (preserving mirror reflection and scaling
+            // which Camera.rotation cannot represent).
+            Matrix4f viewA = parentViewMatrix != null
+                ? new Matrix4f(parentViewMatrix)
+                : camera.getViewRotationMatrix(new Matrix4f());
+            Matrix4f transformation = PortalRenderer.getPortalTransformation(portal);
+            Matrix4f viewB = transformation == null ? new Matrix4f(viewA) : viewA.mul(transformation, new Matrix4f());
 
-        Vec3 newCameraPos = portal.transformPoint(cameraPos);
+            Vec3 newCameraPos = portal.transformPoint(cameraPos);
 
-        // the projection of the main camera
-        Matrix4f projection;
-        Matrix4f screenEffects = null;
-        if (parentProjection != null) {
-            // nested view: the pane is drawn into the parent's target with the parent's projection
-            projection = new Matrix4f(parentProjection);
-        }
-        else {
-            projection = camera.getViewRotationProjectionMatrix(new Matrix4f());
-            Matrix4f viewRotInverse = viewA.invert(new Matrix4f());
-            projection.mul(viewRotInverse); // projection = (P * V) * V^-1
-
-            // The main view multiplies hurt tilt, view bobbing and the portal/nausea spin into its projection. The pane is
-            // drawn in the main view, so the destination needs the same, or its content swims against the frame while walking.
-            CameraRenderState mainCameraState = gameRenderer.gameRenderState().levelRenderState.cameraRenderState;
-            camera.extractRenderState(mainCameraState, camera.getCameraEntityPartialTicks(deltaTracker));
-            if (irisView) {
-                // With shaders on, Iris moves bobbing/spin from the projection into the model-view
-                // (MixinModelViewBobbing: modelView.mulLocal(bobStack)) so the pack sees a plain projection. Do the
-                // same for the view: P * (S * V_B) is the same transformation as (P * S) * V_B.
-                screenEffects = ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_applyScreenEffects(
-                    new Matrix4f(), mainCameraState, deltaTracker.getGameTimeDeltaPartialTick(false)
-                );
+            // the projection of the main camera
+            Matrix4f projection;
+            Matrix4f screenEffects = null;
+            if (parentProjection != null) {
+                // nested view: the pane is drawn into the parent's target with the parent's projection
+                projection = new Matrix4f(parentProjection);
             }
             else {
-                projection.set(((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_applyScreenEffects(
-                    projection, mainCameraState, deltaTracker.getGameTimeDeltaPartialTick(false)
-                ));
-            }
-        }
-        // the model-view the destination is rendered with
-        Matrix4f renderView = screenEffects == null ? viewB : screenEffects.mul(viewB, new Matrix4f());
-        // without the mirror flip: nested views continue from this
-        Matrix4f baseProjection = new Matrix4f(projection);
+                projection = camera.getViewRotationProjectionMatrix(new Matrix4f());
+                Matrix4f viewRotInverse = viewA.invert(new Matrix4f());
+                projection.mul(viewRotInverse); // projection = (P * V) * V^-1
 
-        // A mirror (or any flipping transformation) reverses the triangle winding of the destination render, so
-        // everything would be culled inside-out. Flip x in clip space to restore the winding, and flip back when the
-        // view is composited (portal_view.fsh, signalled by a negative ColorModulator.r).
-        boolean mirrored = viewB.determinant() < 0;
-        if (mirrored) {
-            projection.set(new Matrix4f().scaling(-1.0f, 1.0f, 1.0f).mul(projection));
-        }
-
-        // the clip plane: the portal's destination plane, only things behind it (in the content direction) are kept
-        Vec3 contentDir = portal.getContentDirection();
-        Vec3 planePoint = portal.getDestPos().subtract(newCameraPos);
-        Vector3f nEye = viewB.transformDirection(
-            new Vector3f((float) contentDir.x, (float) contentDir.y, (float) contentDir.z)
-        );
-        Vector3f pEye = viewB.transformPosition(
-            new Vector3f((float) planePoint.x, (float) planePoint.y, (float) planePoint.z)
-        );
-        float d = -nEye.dot(pEye);
-        // with shaders the destination's model-view is S * V_B (renderView): a plane (covector) maps with (S^-1)^T
-        Vector4f renderViewPlane = new Vector4f(nEye.x, nEye.y, nEye.z, d);
-        if (screenEffects != null) {
-            new Matrix4f(screenEffects).invert().transpose().transform(renderViewPlane);
-        }
-        boolean zZeroToOne = RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
-        // When the camera is almost on the clip plane the oblique frustum degenerates (everything gets clipped, the
-        // view turns into a solid colour). Close to the pane only a sliver of the destination lies in front of the
-        // destination plane, so the plain projection is used there.
-        boolean cameraNearPlane = java.lang.Math.abs(portal.getDistanceToPlane(cameraPos)) < 0.3;
-        Matrix4f obliqueProjection;
-        Vector4f shaderClip = null;
-        if (irisView) {
-            // Shader packs reconstruct distances from depth assuming a plain perspective projection: keep it, and let
-            // the pack's G-buffer programs discard what is in front of the destination plane (IrisPortalClipping)
-            obliqueProjection = new Matrix4f(projection);
-            if (!cameraNearPlane) {
-                shaderClip = ShaderClipCoefficients.compute(projection, renderViewPlane);
-            }
-        }
-        else {
-            obliqueProjection = cameraNearPlane
-                ? new Matrix4f(projection)
-                : ObliqueProjection.apply(projection, nEye.x, nEye.y, nEye.z, d, zZeroToOne);
-        }
-        Matrix4f normalProjection = new Matrix4f(projection);
-        Vector4f viewShaderClip = shaderClip;
-
-        // culling frustum (non-reversed projection)
-        Matrix4f cullProjection = new Matrix4f().perspective(
-            (float) java.lang.Math.toRadians(camera.getFov()),
-            (float) mainTarget.width / mainTarget.height,
-            0.05f, 1024.0f, zZeroToOne
-        );
-        Frustum frustum = new Frustum(viewB, cullProjection);
-        frustum.prepare(newCameraPos.x, newCameraPos.y, newCameraPos.z);
-
-        Quaternionf rotationB = viewB.getNormalizedRotation(new Quaternionf()).conjugate();
-
-        PortalRendering.pushPortalLayer(portal);
-        try {
-            PortalRendering.onBeginPortalWorldRendering();
-
-            ClientWorldLoader.withSwitchedWorld(destWorld, () -> {
-                IEPortalCamera portalCamera = (IEPortalCamera) camera;
-                portalCamera.ip_beginPortalOverride(destWorld, newCameraPos, rotationB, frustum);
-                try {
-                    renderLevelInto(
-                        gameRenderer, deltaTracker, camera, destWorld, destExtractor, destRenderer,
-                        target, renderView, obliqueProjection, frustum, newCameraPos,
-                        portal, baseProjection, mirrored, normalProjection, irisView, viewShaderClip
+                // The main view multiplies hurt tilt, view bobbing and the portal/nausea spin into its projection. The pane is
+                // drawn in the main view, so the destination needs the same, or its content swims against the frame while walking.
+                CameraRenderState mainCameraState = gameRenderer.gameRenderState().levelRenderState.cameraRenderState;
+                camera.extractRenderState(mainCameraState, camera.getCameraEntityPartialTicks(deltaTracker));
+                if (irisView) {
+                    // With shaders on, Iris moves bobbing/spin from the projection into the model-view
+                    // (MixinModelViewBobbing: modelView.mulLocal(bobStack)) so the pack sees a plain projection. Do the
+                    // same for the view: P * (S * V_B) is the same transformation as (P * S) * V_B.
+                    screenEffects = ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_applyScreenEffects(
+                        new Matrix4f(), mainCameraState, deltaTracker.getGameTimeDeltaPartialTick(false)
                     );
                 }
-                finally {
-                    portalCamera.ip_endPortalOverride();
-                    activeTarget = null;
-                    activeLightmap = null;
+                else {
+                    projection.set(((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_applyScreenEffects(
+                        projection, mainCameraState, deltaTracker.getGameTimeDeltaPartialTick(false)
+                    ));
                 }
-            });
+            }
+            // the model-view the destination is rendered with
+            Matrix4f renderView = screenEffects == null ? viewB : screenEffects.mul(viewB, new Matrix4f());
+            // without the mirror flip: nested views continue from this
+            Matrix4f baseProjection = new Matrix4f(projection);
 
-            PortalRendering.onEndPortalWorldRendering();
+            // A mirror (or any flipping transformation) reverses the triangle winding of the destination render, so
+            // everything would be culled inside-out. Flip x in clip space to restore the winding, and flip back when the
+            // view is composited (portal_view.fsh, signalled by a negative ColorModulator.r).
+            boolean mirrored = viewB.determinant() < 0;
+            if (mirrored) {
+                projection.set(new Matrix4f().scaling(-1.0f, 1.0f, 1.0f).mul(projection));
+            }
+
+            // the clip plane: the portal's destination plane, only things behind it (in the content direction) are kept
+            Vec3 contentDir = portal.getContentDirection();
+            Vec3 planePoint = portal.getDestPos().subtract(newCameraPos);
+            Vector3f nEye = viewB.transformDirection(
+                new Vector3f((float) contentDir.x, (float) contentDir.y, (float) contentDir.z)
+            );
+            Vector3f pEye = viewB.transformPosition(
+                new Vector3f((float) planePoint.x, (float) planePoint.y, (float) planePoint.z)
+            );
+            float d = -nEye.dot(pEye);
+            // with shaders the destination's model-view is S * V_B (renderView): a plane (covector) maps with (S^-1)^T
+            Vector4f renderViewPlane = new Vector4f(nEye.x, nEye.y, nEye.z, d);
+            if (screenEffects != null) {
+                new Matrix4f(screenEffects).invert().transpose().transform(renderViewPlane);
+            }
+            boolean zZeroToOne = RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
+            // When the camera is almost on the clip plane the oblique frustum degenerates (everything gets clipped, the
+            // view turns into a solid colour). Close to the pane only a sliver of the destination lies in front of the
+            // destination plane, so the plain projection is used there.
+            boolean cameraNearPlane = java.lang.Math.abs(portal.getDistanceToPlane(cameraPos)) < 0.3;
+            Matrix4f obliqueProjection;
+            Vector4f shaderClip = null;
+            if (irisView) {
+                // Shader packs reconstruct distances from depth assuming a plain perspective projection: keep it, and let
+                // the pack's G-buffer programs discard what is in front of the destination plane (IrisPortalClipping)
+                obliqueProjection = new Matrix4f(projection);
+                if (!cameraNearPlane) {
+                    shaderClip = ShaderClipCoefficients.compute(projection, renderViewPlane);
+                }
+            }
+            else {
+                obliqueProjection = cameraNearPlane
+                    ? new Matrix4f(projection)
+                    : ObliqueProjection.apply(projection, nEye.x, nEye.y, nEye.z, d, zZeroToOne);
+            }
+            Matrix4f normalProjection = new Matrix4f(projection);
+            Vector4f viewShaderClip = shaderClip;
+
+            // culling frustum (non-reversed projection; scale near/far with viewB so scaling portals keep full range)
+            float viewScale = java.lang.Math.clamp(
+                (float) java.lang.Math.cbrt(java.lang.Math.abs(viewB.determinant())), 1e-3f, 1e3f
+            );
+            Matrix4f cullProjection = new Matrix4f().perspective(
+                (float) java.lang.Math.toRadians(camera.getFov()),
+                (float) mainTarget.width / mainTarget.height,
+                0.05f * viewScale, 1024.0f * viewScale, zZeroToOne
+            );
+            Frustum frustum = new Frustum(viewB, cullProjection);
+            frustum.prepare(newCameraPos.x, newCameraPos.y, newCameraPos.z);
+
+            Quaternionf rotationB = ObliqueProjection.extractCameraRotation(viewB);
+
+            PortalRendering.pushPortalLayer(portal);
+            try {
+                PortalRendering.onBeginPortalWorldRendering();
+
+                ClientWorldLoader.withSwitchedWorld(destWorld, () -> {
+                    IEPortalCamera portalCamera = (IEPortalCamera) camera;
+                    portalCamera.ip_beginPortalOverride(destWorld, newCameraPos, rotationB, frustum);
+                    try {
+                        renderLevelInto(
+                            gameRenderer, deltaTracker, camera, destWorld, destExtractor, destRenderer,
+                            target, viewB, renderView, obliqueProjection, frustum, newCameraPos,
+                            portal, baseProjection, mirrored, normalProjection, irisView, viewShaderClip
+                        );
+                    }
+                    finally {
+                        portalCamera.ip_endPortalOverride();
+                        activeTarget = null;
+                        activeLightmap = null;
+                    }
+                });
+
+                PortalRendering.onEndPortalWorldRendering();
+            }
+            finally {
+                PortalRendering.popPortalLayer();
+            }
+
+            PortalView portalView = new PortalView(portal, target);
+            portalView.persistentTarget = irisView;
+            portalView.ready = isDestinationReady(portal, destWorld, destExtractor, destRenderer);
+            // the pane samples the target by screen position: x is flipped back when this target was rendered with a
+            // different flip than the target the pane is drawn into
+            portalView.flipped = mirrored != parentFlipped;
+            out.add(portalView);
+            if (out != views) {
+                nestedViewsOwned.add(portalView);
+            }
+            targetCommitted = true;
+
+            if (DUMP_VIEWS) {
+                dumpCounter++;
+                if (dumpCounter % 40 == 5) {
+                    LOGGER.info(
+                        "Portal view debug: dest {} loadedChunks={} camPos={} sections={}",
+                        portal.getDestDim().identifier(), destWorld.getChunkSource().getLoadedChunksCount(),
+                        newCameraPos, destRenderer.sectionRenderDispatcher() == null ? "null dispatcher" : "ok"
+                    );
+                    LOGGER.info(
+                        "Portal view debug 2: viewArea={} visibleSections={} compiledAllSections={} skyRenderer={} fogColor={}",
+                        destRenderer.viewArea() != null, destRenderer.visibleSections().size(),
+                        destRenderer.hasRenderedAllSections(), destRenderer.skyRenderer() != null,
+                        lastFogColor
+                    );
+                }
+                if (dumpCounter % 120 == 5) {
+                    net.minecraft.client.Screenshot.grab(
+                        client.gameDirectory, "portalview_" + dumpCounter + ".png", target, 1,
+                        message -> LOGGER.info("Dumped portal view: {}", message.getString())
+                    );
+                }
+            }
         }
         finally {
-            PortalRendering.popPortalLayer();
-        }
-
-        PortalView portalView = new PortalView(portal, target);
-        portalView.persistentTarget = irisView;
-        portalView.ready =isDestinationReady(portal, destWorld, destExtractor, destRenderer);
-        // the pane samples the target by screen position: x is flipped back when this target was rendered with a
-        // different flip than the target the pane is drawn into
-        portalView.flipped = mirrored != parentFlipped;
-        out.add(portalView);
-        if (out != views) {
-            nestedViewsOwned.add(portalView);
-        }
-        
-        if (DUMP_VIEWS) {
-            dumpCounter++;
-            if (dumpCounter % 40 == 5) {
-                LOGGER.info(
-                    "Portal view debug: dest {} loadedChunks={} camPos={} sections={}",
-                    portal.getDestDim().identifier(), destWorld.getChunkSource().getLoadedChunksCount(),
-                    newCameraPos, destRenderer.sectionRenderDispatcher() == null ? "null dispatcher" : "ok"
-                );
-                LOGGER.info(
-                    "Portal view debug 2: viewArea={} visibleSections={} compiledAllSections={} skyRenderer={} fogColor={}",
-                    destRenderer.viewArea() != null, destRenderer.visibleSections().size(),
-                    destRenderer.hasRenderedAllSections(), destRenderer.skyRenderer() != null,
-                    lastFogColor
-                );
-            }
-            if (dumpCounter % 120 == 5) {
-                net.minecraft.client.Screenshot.grab(
-                    client.gameDirectory, "portalview_" + dumpCounter + ".png", target, 1,
-                    message -> LOGGER.info("Dumped portal view: {}", message.getString())
-                );
+            if (!targetCommitted && !irisView) {
+                targetPool.push(target);
             }
         }
     }
@@ -1147,7 +1203,7 @@ public class PortalViewRenderer {
     private static void renderLevelInto(
         GameRenderer gameRenderer, DeltaTracker deltaTracker, Camera camera, ClientLevel destWorld,
         LevelExtractor destExtractor, LevelRenderer destRenderer, TextureTarget target,
-        Matrix4f viewMatrix, Matrix4f projectionMatrix, Frustum frustum, Vec3 cameraPos,
+        Matrix4f unrolledViewMatrix, Matrix4f viewMatrix, Matrix4f projectionMatrix, Frustum frustum, Vec3 cameraPos,
         Portal parentPortal, Matrix4f baseProjection, boolean flipped, Matrix4f normalProjection,
         boolean irisView, @org.jetbrains.annotations.Nullable Vector4f shaderClip
     ) {
@@ -1164,7 +1220,10 @@ public class PortalViewRenderer {
                         break;
                     }
                     try {
-                        renderPortalView(gameRenderer, deltaTracker, camera, nestedPortal, baseProjection, flipped, nested);
+                        renderPortalView(
+                            gameRenderer, deltaTracker, camera, nestedPortal,
+                            unrolledViewMatrix, baseProjection, flipped, nested
+                        );
                     }
                     catch (Throwable e) {
                         LOGGER.error("Failed to render nested portal view {}", nestedPortal, e);
