@@ -37,6 +37,6 @@ public class MixinIrisRenderingPipeline {
             return;
         }
         original.call(instance);
-        IrisViewPipelines.onLevelExtractorSynced(instance);
+        IrisViewPipelines.onBeginLevelRenderingAllChanged(instance);
     }
 }

@@ -36,12 +36,20 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
     private static final String VOXY_MIXIN_PACKAGE = "qouteall.imm_ptl.core.compat.mixin.voxy.";
     private static final String ENTITYCULLING_MIXIN_PACKAGE = "qouteall.imm_ptl.core.compat.mixin.entityculling.";
     private static final String EUPHORIA_MIXIN_PACKAGE = "qouteall.imm_ptl.core.compat.mixin.euphoria.";
+    private static final String FWA_MIXIN_PACKAGE = "qouteall.imm_ptl.core.compat.mixin.fwa.";
     private static final String SOUNDPHYSICS_MIXIN_PACKAGE = "qouteall.imm_ptl.core.compat.mixin.soundphysics.";
     private static final String IRIS_SUPPORTED = ">=1.11.0 <1.12.0";
     private static final String LEVEL_EXTRACTOR = "net/minecraft/client/renderer/extract/LevelExtractor";
+    private static final String LEVEL_EXTRACTOR_EXTRACT_DESC =
+        "(Lnet/minecraft/client/DeltaTracker;Lnet/minecraft/client/Camera;F)V";
     private static final String CLIENT_LEVEL_DESC = "Lnet/minecraft/client/multiplayer/ClientLevel;";
     private static final String SOUNDPHYSICS_GET_PROXY_DESC =
         "(Lnet/minecraft/client/Minecraft;)Lcom/sonicether/soundphysics/world/ClientLevelProxy;";
+    private static final String FWA_ANIMATIONS_DESC = "Lfr/madu59/fwa/Animations;";
+    private static final String FWA_ON_BLOCK_UPDATE_DESC =
+        "(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;"
+            + "Lnet/minecraft/world/level/block/state/BlockState;Z)V";
+    private static final String FWA_RENDER_DESC = "(Lfr/madu59/fwa/rendering/AnimationRenderingContext;)V";
 
     private static final String VOXY_SETUP_VIEWPORT_DESC =
         "(Lorg/joml/Matrix4fc;Lorg/joml/Matrix4fc;Lnet/caffeinemc/mods/sodium/client/util/FogParameters;IIDDD)"
@@ -107,6 +115,9 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
         }
         if (mixinClassName.startsWith(EUPHORIA_MIXIN_PACKAGE)) {
             return shouldApplyEuphoriaMixin(fabricLoader, targetClassName, mixinClassName);
+        }
+        if (mixinClassName.startsWith(FWA_MIXIN_PACKAGE)) {
+            return shouldApplyFwaMixin(fabricLoader, targetClassName, mixinClassName);
         }
         if (mixinClassName.startsWith(SOUNDPHYSICS_MIXIN_PACKAGE)) {
             return shouldApplySoundPhysicsMixin(fabricLoader, targetClassName, mixinClassName);
@@ -319,13 +330,45 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
             || hasMethod(node, "processPending", "()V");
     }
 
+    private static boolean shouldApplyFwaMixin(
+        FabricLoader fabricLoader, String targetClassName, String mixinClassName
+    ) {
+        if (!fabricLoader.isModLoaded("fwa")) {
+            return false;
+        }
+        String simpleName = mixinClassName.substring(FWA_MIXIN_PACKAGE.length());
+        boolean ok;
+        try {
+            ClassNode node = MixinService.getService().getBytecodeProvider().getClassNode(targetClassName);
+            ok = switch (simpleName) {
+                case "MixinFancyWorldAnimationsClient" -> matchesFancyWorldAnimationsClient(node);
+                default -> false;
+            };
+        }
+        catch (Throwable e) {
+            LOGGER.warn("Cannot inspect {} for {}", targetClassName, mixinClassName, e);
+            ok = false;
+        }
+        if (!ok) {
+            LOGGER.warn("Not applying {}: its target members do not match this FWA version", mixinClassName);
+        }
+        return ok;
+    }
+
+    static boolean matchesFancyWorldAnimationsClient(ClassNode node) {
+        return hasField(node, "animations", FWA_ANIMATIONS_DESC)
+            && hasMethod(node, "onBlockUpdate", FWA_ON_BLOCK_UPDATE_DESC)
+            && hasMethod(node, "render", FWA_RENDER_DESC);
+    }
+
     static boolean matchesIrisRenderingPipeline(ClassNode node) {
         return invokes(node, "beginLevelRendering", "()V", LEVEL_EXTRACTOR, "allChanged", "()V");
     }
 
     static boolean matchesIrisLevelExtractor(ClassNode node) {
         return hasMethod(node, "allChanged", "()V")
-            && hasMethod(node, "setLevel", "(" + CLIENT_LEVEL_DESC + ")V");
+            && hasMethod(node, "setLevel", "(" + CLIENT_LEVEL_DESC + ")V")
+            && hasMethod(node, "extract", LEVEL_EXTRACTOR_EXTRACT_DESC);
     }
 
     private static boolean shouldApplySoundPhysicsMixin(

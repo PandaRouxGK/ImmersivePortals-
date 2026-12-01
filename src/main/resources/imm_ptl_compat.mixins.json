@@ -11,6 +11,7 @@
     "iris.MixinIrisShaderCreator",
     "iris.MixinIrisHandRenderer",
     "euphoria.MixinEuphoriaDimensionShaderRefresh",
+    "fwa.MixinFancyWorldAnimationsClient",
     "soundphysics.MixinSoundPhysicsLevelAccessUtils",
     "voxy.MixinVoxyRenderSystem",
     "voxy.MixinVoxyIrisPipelineData",

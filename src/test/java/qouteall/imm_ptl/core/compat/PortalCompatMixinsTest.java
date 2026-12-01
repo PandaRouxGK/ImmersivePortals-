@@ -6,6 +6,7 @@ import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.WorldSettingsSnapshot;
@@ -127,7 +128,7 @@ class PortalCompatMixinsTest {
     }
 
     @Test
-    void detectsVanillaResyncWhenShadersAreDisabledAndReenabled() {
+    void detectsPreExtractResyncWhenShadersAreDisabledAndReenabled() {
         Object overworldExtractor = new Object();
         Object netherExtractor = new Object();
         Object stateIdsA = new Object();
@@ -138,6 +139,10 @@ class PortalCompatMixinsTest {
 
         WorldSettingsSnapshot packA = new WorldSettingsSnapshot(
             stateIdsA, typeIdsA, irisFormat, 0.8f, false, true, false
+        );
+        // Pack A right after IrisRenderingPipeline.<init> before beginLevelRendering sets blockTypeIds
+        WorldSettingsSnapshot packAPreBegin = new WorldSettingsSnapshot(
+            stateIdsA, emptyTypeIds, irisFormat, 0.8f, false, true, false
         );
         // VanillaRenderingPipeline resets vertexFormat/blockTypeIds/AO/flags but leaves blockStateIds non-null
         WorldSettingsSnapshot vanillaAfterPackA = new WorldSettingsSnapshot(
@@ -150,14 +155,25 @@ class PortalCompatMixinsTest {
 
         // User disables shaders: Overworld reloads to vanilla, Nether is still on Iris extended vertex format
         tracker.recordSynced(overworldExtractor, vanillaAfterPackA);
-        assertFalse(tracker.needsVanillaResync(overworldExtractor, vanillaAfterPackA));
-        assertTrue(tracker.needsVanillaResync(netherExtractor, vanillaAfterPackA));
+        assertFalse(tracker.needsPreExtractResync(false, overworldExtractor, vanillaAfterPackA));
+        assertTrue(tracker.needsPreExtractResync(false, netherExtractor, vanillaAfterPackA));
 
         // After Nether resyncs once to vanilla, no further resync is needed
         tracker.recordSynced(netherExtractor, vanillaAfterPackA);
-        assertFalse(tracker.needsVanillaResync(netherExtractor, vanillaAfterPackA));
+        assertFalse(tracker.needsPreExtractResync(false, netherExtractor, vanillaAfterPackA));
 
-        // User re-enables Pack A: Nether (now on COMPACT) MUST NOT skip allChanged() even though blockStateIds matched
+        // User re-enables Pack A: Overworld reloads to packAPreBegin (irisFormat), Nether is still on COMPACT.
+        // Before Nether's extract() runs, Nether MUST resync vertexFormat so Sodium's GlBufferArena (stride 36)
+        // does not receive stale COMPACT (stride 20) chunk uploads and throw IllegalArgumentException in GpuBuffer.slice.
+        tracker.recordSynced(overworldExtractor, packAPreBegin);
+        assertFalse(tracker.needsPreExtractResync(true, overworldExtractor, packAPreBegin));
+        assertTrue(tracker.needsPreExtractResync(true, netherExtractor, packAPreBegin));
+
+        // Even after a portal view populates blockTypeIds (packA), Overworld already has matching irisFormat,
+        // so pre-extract does NOT trigger a redundant reload on Overworld before beginLevelRendering runs.
+        assertFalse(tracker.needsPreExtractResync(true, overworldExtractor, packA));
+
+        // User re-enables Pack A: Nether (still on COMPACT before resync) also MUST NOT skip allChanged()
         assertFalse(tracker.shouldSkipPortalViewAllChanged(true, netherExtractor, packA));
     }
 
@@ -231,6 +247,15 @@ class PortalCompatMixinsTest {
             null,
             null
         ));
+        assertFalse(IPCompatMixinPlugin.matchesIrisLevelExtractor(partialExtractor));
+
+        partialExtractor.methods.add(new MethodNode(
+            Opcodes.ACC_PUBLIC,
+            "extract",
+            "(Lnet/minecraft/client/DeltaTracker;Lnet/minecraft/client/Camera;F)V",
+            null,
+            null
+        ));
         assertTrue(IPCompatMixinPlugin.matchesIrisLevelExtractor(partialExtractor));
 
         ClassNode emptySoundPhysics = new ClassNode();
@@ -252,6 +277,33 @@ class PortalCompatMixinsTest {
         ));
         validSoundPhysics.methods.add(proxyMethod);
         assertTrue(IPCompatMixinPlugin.matchesSoundPhysicsLevelAccessUtils(validSoundPhysics));
+
+        ClassNode partialFwa = new ClassNode();
+        assertFalse(IPCompatMixinPlugin.matchesFancyWorldAnimationsClient(partialFwa));
+        partialFwa.fields.add(new FieldNode(
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL,
+            "animations",
+            "Lfr/madu59/fwa/Animations;",
+            null,
+            null
+        ));
+        partialFwa.methods.add(new MethodNode(
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
+            "onBlockUpdate",
+            "(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;"
+                + "Lnet/minecraft/world/level/block/state/BlockState;Z)V",
+            null,
+            null
+        ));
+        assertFalse(IPCompatMixinPlugin.matchesFancyWorldAnimationsClient(partialFwa));
+        partialFwa.methods.add(new MethodNode(
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
+            "render",
+            "(Lfr/madu59/fwa/rendering/AnimationRenderingContext;)V",
+            null,
+            null
+        ));
+        assertTrue(IPCompatMixinPlugin.matchesFancyWorldAnimationsClient(partialFwa));
     }
 
     @Test
@@ -288,6 +340,7 @@ class PortalCompatMixinsTest {
         assertTrue(json.contains("\"iris.MixinIrisRenderingPipeline\""));
         assertTrue(json.contains("\"iris.MixinIrisLevelExtractor\""));
         assertTrue(json.contains("\"euphoria.MixinEuphoriaDimensionShaderRefresh\""));
+        assertTrue(json.contains("\"fwa.MixinFancyWorldAnimationsClient\""));
         assertTrue(json.contains("\"soundphysics.MixinSoundPhysicsLevelAccessUtils\""));
         assertTrue(json.contains("\"voxy.MixinVoxyLevelRenderer\""));
 
@@ -302,6 +355,20 @@ class PortalCompatMixinsTest {
             List.of("com.euphoriapatches.euphoria_patcher.integration.iris.DimensionShaderRefresh"),
             euphoriaTarget.get("targets")
         );
+
+        ClassNode fwaMixin = readClassNode(
+            "qouteall/imm_ptl/core/compat/mixin/fwa/MixinFancyWorldAnimationsClient.class"
+        );
+        assertNotNull(getAnnotationValues(fwaMixin.invisibleAnnotations, "Lorg/spongepowered/asm/mixin/Pseudo;"));
+        Map<String, Object> fwaTarget = getAnnotationValues(
+            fwaMixin.invisibleAnnotations, "Lorg/spongepowered/asm/mixin/Mixin;"
+        );
+        assertEquals(
+            List.of("fr.madu59.fwa.FancyWorldAnimationsClient"),
+            fwaTarget.get("targets")
+        );
+        assertNotNull(findMethod(fwaMixin, "ip_guardOnBlockUpdate"));
+        assertNotNull(findMethod(fwaMixin, "ip_guardRender"));
 
         ClassNode soundPhysicsMixin = readClassNode(
             "qouteall/imm_ptl/core/compat/mixin/soundphysics/MixinSoundPhysicsLevelAccessUtils.class"
@@ -329,6 +396,7 @@ class PortalCompatMixinsTest {
         ClassNode irisExtractorMixin = readClassNode(
             "qouteall/imm_ptl/core/compat/mixin/iris/MixinIrisLevelExtractor.class"
         );
+        assertNotNull(findMethod(irisExtractorMixin, "ip_syncSettingsBeforeExtract"));
         assertNotNull(findMethod(irisExtractorMixin, "ip_recordIrisSettingsAfterAllChanged"));
         assertNotNull(findMethod(irisExtractorMixin, "ip_recordIrisSettingsAfterSetLevel"));
     }

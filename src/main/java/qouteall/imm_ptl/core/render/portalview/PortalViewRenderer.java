@@ -791,6 +791,14 @@ public class PortalViewRenderer {
         irisViewsThisFrame = false;
         if (!isRenderingViews) {
             shaderPackFrame = iris.isShaders();
+            if (shaderPackFrame && client.level != null && client.player != null) {
+                // On a genuine seamless dimension switch, let Euphoria Patcher swap Iris' ShaderPack and
+                // release old pipelines BEFORE portal views build reverse-portal camera pipelines against the
+                // outgoing dimension's pack (avoiding an immediate destroy + double shader compile in the same frame).
+                qouteall.imm_ptl.core.compat.euphoria_compatibility.EuphoriaPatcherCompat
+                    .syncDimensionBeforePortalViews();
+                shaderPackFrame = iris.isShaders();
+            }
             try {
                 if (irisReleasePending || (!shaderPackFrame && !irisTargets.isEmpty())) {
                     // after a failure, or the pack was disabled: everything
@@ -1269,10 +1277,8 @@ public class PortalViewRenderer {
             );
         }
         activeLightmap = destLightmap.getTextureView();
-        if (!irisView) {
-            qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.invoker
-                .syncExtractorForNonShaderView(destExtractor);
-        }
+        qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.invoker
+            .syncExtractorBeforeExtract(destExtractor);
         destExtractor.extract(deltaTracker, camera, partialTick);
 
         // the extraction may have updated the camera state

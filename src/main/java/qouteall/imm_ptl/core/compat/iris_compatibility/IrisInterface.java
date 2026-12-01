@@ -90,11 +90,11 @@ public class IrisInterface {
         public void releaseAllPortalViews() {}
 
         /**
-         * Ensures a {@link LevelExtractor} used for a non-shader portal view is not left holding
-         * stale Iris-only chunk settings (such as Iris' extended {@code ChunkVertexType}) after
-         * shaders were disabled.
+         * Ensures a {@link LevelExtractor} is not left holding a stale {@code ChunkVertexType} (which
+         * would crash Sodium's {@code GlBufferArena} on stride mismatch during {@code extract()}) or,
+         * when shaders are disabled, stale Iris-only chunk settings after shaders were toggled OFF.
          */
-        public void syncExtractorForNonShaderView(LevelExtractor extractor) {}
+        public void syncExtractorBeforeExtract(LevelExtractor extractor) {}
     }
 
     public static Invoker invoker = new Invoker();
@@ -140,6 +140,10 @@ public class IrisInterface {
             return other != null
                 && blockStateIds == other.blockStateIds
                 && matchesNonBlockStateSettings(other);
+        }
+
+        public boolean matchesVertexFormat(@Nullable WorldSettingsSnapshot other) {
+            return other != null && vertexFormat == other.vertexFormat;
         }
 
         public boolean matchesNonBlockStateSettings(@Nullable WorldSettingsSnapshot other) {
@@ -200,11 +204,20 @@ public class IrisInterface {
         }
 
         /**
-         * Whether a {@code LevelExtractor} rendering a non-shader portal view (e.g. after toggling
-         * Iris shaders OFF) was previously synced under different non-block-state settings (such as
-         * Iris' extended {@code ChunkVertexType}) and needs a one-time {@code allChanged()} resync.
+         * Whether a {@code LevelExtractor} about to run {@code extract()} needs an upfront
+         * {@code allChanged()} before Sodium's {@code setupTerrain()} / {@code GlBufferArena.upload()}:
+         * <ul>
+         *   <li>When shaders are OFF ({@code !shadersActive}): any non-block-state setting mismatch
+         *       (vertex format, blockTypeIds, AO, directional shading, light voxelization) must resync,
+         *       because {@code VanillaRenderingPipeline} will not call {@code allChanged()}.</li>
+         *   <li>When shaders are ON ({@code shadersActive}): any {@code ChunkVertexType} mismatch must
+         *       resync before {@code extract()} runs, because Sodium's {@code RenderRegion$DeviceResources}
+         *       reads global {@code ChunkMeshFormats.getCurrent()} while the stale {@code ChunkBuilder}
+         *       still builds vertices in the old stride (crashing {@code GpuBuffer.slice}).</li>
+         * </ul>
          */
-        public boolean needsVanillaResync(
+        public boolean needsPreExtractResync(
+            boolean shadersActive,
             @Nullable Object extractor,
             @Nullable WorldSettingsSnapshot current
         ) {
@@ -212,7 +225,13 @@ public class IrisInterface {
                 return false;
             }
             WorldSettingsSnapshot synced = syncedByExtractor.get(extractor);
-            return synced != null && !current.matchesNonBlockStateSettings(synced);
+            if (synced == null) {
+                return false;
+            }
+            if (!shadersActive) {
+                return !current.matchesNonBlockStateSettings(synced);
+            }
+            return !current.matchesVertexFormat(synced);
         }
     }
 }

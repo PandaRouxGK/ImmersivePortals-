@@ -92,7 +92,7 @@ public class IrisInterfaceOnPresent extends IrisInterface.Invoker {
     }
 
     @Override
-    public void syncExtractorForNonShaderView(LevelExtractor extractor) {
-        IrisViewPipelines.syncExtractorForNonShaderView(extractor);
+    public void syncExtractorBeforeExtract(LevelExtractor extractor) {
+        IrisViewPipelines.syncExtractorBeforeExtract(extractor);
     }
 }

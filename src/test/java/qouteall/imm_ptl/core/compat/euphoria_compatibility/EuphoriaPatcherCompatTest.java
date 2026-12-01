@@ -6,6 +6,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EuphoriaPatcherCompatTest {
     @ParameterizedTest
@@ -34,5 +35,17 @@ class EuphoriaPatcherCompatTest {
     @Test
     void genuineDimensionChangeOnMainRenderIsNotSuppressed() {
         assertFalse(EuphoriaPatcherCompat.shouldSuppressDimensionRefresh(false, false, false));
+    }
+
+    @Test
+    void runsPrePortalDimensionSyncOnlyWhenNotSuppressed() {
+        int[] calls = {0};
+        assertFalse(EuphoriaPatcherCompat.runDimensionSyncIfAllowed(true, false, false, () -> calls[0]++));
+        assertFalse(EuphoriaPatcherCompat.runDimensionSyncIfAllowed(false, true, false, () -> calls[0]++));
+        assertFalse(EuphoriaPatcherCompat.runDimensionSyncIfAllowed(false, false, true, () -> calls[0]++));
+        assertEquals(0, calls[0]);
+
+        assertTrue(EuphoriaPatcherCompat.runDimensionSyncIfAllowed(false, false, false, () -> calls[0]++));
+        assertEquals(1, calls[0]);
     }
 }

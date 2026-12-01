@@ -87,6 +87,21 @@ public final class IrisViewPipelines {
         SETTINGS_TRACKER.recordSynced(extractor, captureWorldSettings());
     }
 
+    /**
+     * Called after {@code IrisRenderingPipeline.beginLevelRendering()} runs {@code allChanged()}.
+     * Records the synced settings for {@code extractor} and, on the main world render, clears
+     * Iris' global {@code reloadRequired} flag (which {@code setBlockStateIds}/{@code setBlockTypeIds}
+     * just set and {@code beginLevelRendering} otherwise leaves dirty, causing the next dimension's
+     * {@code PipelineManager.preparePipeline} to fire a redundant second {@code allChanged()} and
+     * Voxy teardown/rebuild).
+     */
+    public static void onBeginLevelRenderingAllChanged(@Nullable LevelExtractor extractor) {
+        onLevelExtractorSynced(extractor);
+        if (active == null) {
+            WorldRenderingSettings.INSTANCE.clearReloadRequired();
+        }
+    }
+
     public static void onLevelExtractorCleared(@Nullable LevelExtractor extractor) {
         SETTINGS_TRACKER.clearExtractor(extractor);
     }
@@ -97,12 +112,13 @@ public final class IrisViewPipelines {
         );
     }
 
-    public static void syncExtractorForNonShaderView(@Nullable LevelExtractor extractor) {
-        if (extractor == null || Iris.getCurrentPack().isPresent()) {
+    public static void syncExtractorBeforeExtract(@Nullable LevelExtractor extractor) {
+        if (extractor == null) {
             return;
         }
+        boolean shadersActive = Iris.getCurrentPack().isPresent();
         IrisInterface.WorldSettingsSnapshot current = captureWorldSettings();
-        if (SETTINGS_TRACKER.needsVanillaResync(extractor, current)) {
+        if (SETTINGS_TRACKER.needsPreExtractResync(shadersActive, extractor, current)) {
             extractor.allChanged();
             SETTINGS_TRACKER.recordSynced(extractor, captureWorldSettings());
         }

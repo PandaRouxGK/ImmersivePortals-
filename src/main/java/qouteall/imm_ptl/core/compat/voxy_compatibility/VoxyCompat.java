@@ -74,6 +74,11 @@ public final class VoxyCompat {
             if (playerRenderer != null && candidate != playerRenderer) {
                 return false;
             }
+            // Release any stale VoxyRenderSystem still held by another dimension's LevelRenderer BEFORE
+            // allocating the new dimension's multi-GB VoxyRenderSystem (e.g. during a mid-frame seamless
+            // portal teleportation before POST_CLIENT_TICK_EVENT runs syncActiveDimensionRenderer()).
+            shutdownInactiveRenderers(candidate);
+            lastActiveRenderer = candidate;
         }
 
         return true;
@@ -162,17 +167,43 @@ public final class VoxyCompat {
         }
 
         // Release VRAM held by any background portal dimension's LevelRenderer
-        for (LevelRenderer lr : ClientWorldLoader.WORLD_RENDERER_MAP.values()) {
-            if (lr != activeRenderer && hasVoxyRenderSystem(lr)) {
-                invokeNoArg(voxyShutdownRendererMethod, lr, "voxy$shutdownRenderer");
-            }
-        }
+        shutdownInactiveRenderers(activeRenderer);
 
         // On dimension transition, bring up Voxy on the newly active LevelRenderer (if not already present)
         if (activeRenderer != lastActiveRenderer) {
             lastActiveRenderer = activeRenderer;
             if (!hasVoxyRenderSystem(activeRenderer)) {
                 invokeNoArg(voxyCreateRendererMethod, activeRenderer, "voxy$createRenderer");
+            }
+        }
+    }
+
+    private static void shutdownInactiveRenderers(LevelRenderer activeRenderer) {
+        resolveVoxyRendererMethods();
+        if (voxyGetRenderSystemMethod == null || voxyShutdownRendererMethod == null) {
+            return;
+        }
+        enforceSingleActiveBeforeCreate(
+            activeRenderer,
+            ClientWorldLoader.WORLD_RENDERER_MAP.values(),
+            VoxyCompat::hasVoxyRenderSystem,
+            lr -> invokeNoArg(voxyShutdownRendererMethod, lr, "voxy$shutdownRenderer")
+        );
+    }
+
+    /**
+     * Pure helper for unit-testing single-active-renderer enforcement: shuts down every inactive
+     * entry before allowing the newly active renderer to be created.
+     */
+    static <T> void enforceSingleActiveBeforeCreate(
+        T active,
+        Iterable<T> allRenderers,
+        java.util.function.Predicate<T> hasSystem,
+        java.util.function.Consumer<T> shutdown
+    ) {
+        for (T lr : allRenderers) {
+            if (lr != active && hasSystem.test(lr)) {
+                shutdown.accept(lr);
             }
         }
     }
