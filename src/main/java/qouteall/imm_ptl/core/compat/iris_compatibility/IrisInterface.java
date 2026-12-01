@@ -1,9 +1,12 @@
 package qouteall.imm_ptl.core.compat.iris_compatibility;
 
+import net.minecraft.client.renderer.extract.LevelExtractor;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector4fc;
 
+import java.util.Map;
 import java.util.UUID;
+import java.util.WeakHashMap;
 
 /**
  * Everything Immersive Portals needs from Iris.
@@ -85,7 +88,131 @@ public class IrisInterface {
         public void releasePortalView(UUID portalId) {}
 
         public void releaseAllPortalViews() {}
+
+        /**
+         * Ensures a {@link LevelExtractor} used for a non-shader portal view is not left holding
+         * stale Iris-only chunk settings (such as Iris' extended {@code ChunkVertexType}) after
+         * shaders were disabled.
+         */
+        public void syncExtractorForNonShaderView(LevelExtractor extractor) {}
     }
 
     public static Invoker invoker = new Invoker();
+
+    /**
+     * Immutable snapshot of all {@code WorldRenderingSettings} fields that trigger a Sodium/chunk
+     * renderer reload when changed. Map and vertex-format references are compared by identity
+     * because Iris' {@code WorldRenderingSettings} retains the existing reference whenever a new
+     * map equals the previous one.
+     */
+    public static final class WorldSettingsSnapshot {
+        private final @Nullable Object blockStateIds;
+        private final @Nullable Object blockTypeIds;
+        private final @Nullable Object vertexFormat;
+        private final int ambientOcclusionBits;
+        private final boolean disableDirectionalShading;
+        private final boolean useSeparateAo;
+        private final boolean voxelizeLightBlocks;
+
+        public WorldSettingsSnapshot(
+            @Nullable Object blockStateIds,
+            @Nullable Object blockTypeIds,
+            @Nullable Object vertexFormat,
+            float ambientOcclusionLevel,
+            boolean disableDirectionalShading,
+            boolean useSeparateAo,
+            boolean voxelizeLightBlocks
+        ) {
+            this.blockStateIds = blockStateIds;
+            this.blockTypeIds = blockTypeIds;
+            this.vertexFormat = vertexFormat;
+            this.ambientOcclusionBits = Float.floatToIntBits(ambientOcclusionLevel);
+            this.disableDirectionalShading = disableDirectionalShading;
+            this.useSeparateAo = useSeparateAo;
+            this.voxelizeLightBlocks = voxelizeLightBlocks;
+        }
+
+        public boolean hasShaderMaterialMaps() {
+            return blockStateIds != null && blockTypeIds != null;
+        }
+
+        public boolean matchesAll(@Nullable WorldSettingsSnapshot other) {
+            return other != null
+                && blockStateIds == other.blockStateIds
+                && matchesNonBlockStateSettings(other);
+        }
+
+        public boolean matchesNonBlockStateSettings(@Nullable WorldSettingsSnapshot other) {
+            return other != null
+                && blockTypeIds == other.blockTypeIds
+                && vertexFormat == other.vertexFormat
+                && ambientOcclusionBits == other.ambientOcclusionBits
+                && disableDirectionalShading == other.disableDirectionalShading
+                && useSeparateAo == other.useSeparateAo
+                && voxelizeLightBlocks == other.voxelizeLightBlocks;
+        }
+    }
+
+    /**
+     * Tracks the last {@link WorldSettingsSnapshot} each {@code LevelExtractor} (and its bound
+     * Sodium {@code RenderSectionManager}) was initialized or reloaded with.
+     */
+    public static final class WorldSettingsTracker {
+        private final Map<Object, WorldSettingsSnapshot> syncedByExtractor = new WeakHashMap<>();
+
+        public void recordSynced(@Nullable Object extractor, @Nullable WorldSettingsSnapshot snapshot) {
+            if (extractor == null) {
+                return;
+            }
+            if (snapshot == null) {
+                syncedByExtractor.remove(extractor);
+            }
+            else {
+                syncedByExtractor.put(extractor, snapshot);
+            }
+        }
+
+        public void clearExtractor(@Nullable Object extractor) {
+            if (extractor != null) {
+                syncedByExtractor.remove(extractor);
+            }
+        }
+
+        public void clearAll() {
+            syncedByExtractor.clear();
+        }
+
+        /**
+         * Whether a portal-view {@code IrisRenderingPipeline.beginLevelRendering()} call may skip
+         * {@code LevelExtractor.allChanged()} because this exact extractor is already synced to the
+         * current complete shader {@link WorldSettingsSnapshot}.
+         */
+        public boolean shouldSkipPortalViewAllChanged(
+            boolean inPortalView,
+            @Nullable Object extractor,
+            @Nullable WorldSettingsSnapshot current
+        ) {
+            if (!inPortalView || extractor == null || current == null || !current.hasShaderMaterialMaps()) {
+                return false;
+            }
+            WorldSettingsSnapshot synced = syncedByExtractor.get(extractor);
+            return synced != null && current.matchesAll(synced);
+        }
+
+        /**
+         * Whether a {@code LevelExtractor} rendering a non-shader portal view (e.g. after toggling
+         * Iris shaders OFF) was previously synced under different non-block-state settings (such as
+         * Iris' extended {@code ChunkVertexType}) and needs a one-time {@code allChanged()} resync.
+         */
+        public boolean needsVanillaResync(
+            @Nullable Object extractor,
+            @Nullable WorldSettingsSnapshot current
+        ) {
+            if (extractor == null || current == null) {
+                return false;
+            }
+            WorldSettingsSnapshot synced = syncedByExtractor.get(extractor);
+            return synced != null && !current.matchesNonBlockStateSettings(synced);
+        }
+    }
 }

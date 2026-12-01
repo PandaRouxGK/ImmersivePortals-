@@ -21,6 +21,13 @@ public class MixinVoxyLevelRenderer {
         }
     }
 
+    @Inject(method = "voxy$shutdownRenderer", at = @At("HEAD"), cancellable = true, require = 0, remap = false)
+    private void ip_preventShutdownDuringPortalView(CallbackInfo ci) {
+        if (!VoxyCompat.allowShutdownRenderer()) {
+            ci.cancel();
+        }
+    }
+
     @Inject(method = "render", at = @At("RETURN"), require = 0)
     private void ip_clearVoxyIrisViewportAfterPortalView(CallbackInfo ci) {
         VoxyCompat.onLevelRenderReturn();

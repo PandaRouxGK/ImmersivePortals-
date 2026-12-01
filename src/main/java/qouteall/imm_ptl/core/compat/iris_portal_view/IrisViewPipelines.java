@@ -15,14 +15,17 @@ import net.irisshaders.iris.pipeline.PipelineManager;
 import net.irisshaders.iris.pipeline.WorldRenderingPipeline;
 import net.irisshaders.iris.shaderpack.ShaderPack;
 import net.irisshaders.iris.shaderpack.materialmap.NamespacedId;
+import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
 import net.irisshaders.iris.shadows.ShadowRenderer;
 import net.irisshaders.iris.uniforms.CapturedRenderingState;
+import net.minecraft.client.renderer.extract.LevelExtractor;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3d;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface;
 
 import java.util.LinkedHashMap;
 import java.util.UUID;
@@ -59,11 +62,51 @@ public final class IrisViewPipelines {
     }
 
     private static final LinkedHashMap<UUID, Entry> VIEWS = new LinkedHashMap<>(4, .75f, true);
+    private static final IrisInterface.WorldSettingsTracker SETTINGS_TRACKER =
+        new IrisInterface.WorldSettingsTracker();
     private static @Nullable IrisRenderingPipeline active;
     private static long frame = 0;
     private static int generation = 0;
 
     private IrisViewPipelines() {}
+
+    public static IrisInterface.WorldSettingsSnapshot captureWorldSettings() {
+        WorldRenderingSettings s = WorldRenderingSettings.INSTANCE;
+        return new IrisInterface.WorldSettingsSnapshot(
+            s.getBlockStateIds(),
+            s.getBlockTypeIds(),
+            s.getVertexFormat(),
+            s.getAmbientOcclusionLevel(),
+            s.shouldDisableDirectionalShading(),
+            s.shouldUseSeparateAo(),
+            s.shouldVoxelizeLightBlocks()
+        );
+    }
+
+    public static void onLevelExtractorSynced(@Nullable LevelExtractor extractor) {
+        SETTINGS_TRACKER.recordSynced(extractor, captureWorldSettings());
+    }
+
+    public static void onLevelExtractorCleared(@Nullable LevelExtractor extractor) {
+        SETTINGS_TRACKER.clearExtractor(extractor);
+    }
+
+    public static boolean shouldSkipPortalViewAllChanged(@Nullable LevelExtractor extractor) {
+        return SETTINGS_TRACKER.shouldSkipPortalViewAllChanged(
+            active != null, extractor, captureWorldSettings()
+        );
+    }
+
+    public static void syncExtractorForNonShaderView(@Nullable LevelExtractor extractor) {
+        if (extractor == null || Iris.getCurrentPack().isPresent()) {
+            return;
+        }
+        IrisInterface.WorldSettingsSnapshot current = captureWorldSettings();
+        if (SETTINGS_TRACKER.needsVanillaResync(extractor, current)) {
+            extractor.allChanged();
+            SETTINGS_TRACKER.recordSynced(extractor, captureWorldSettings());
+        }
+    }
 
     /** The camera pipeline of the portal view being rendered, null otherwise. */
     public static @Nullable WorldRenderingPipeline current() {

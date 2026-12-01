@@ -22,7 +22,7 @@ import qouteall.imm_ptl.core.compat.iris_portal_view.IrisViewPipelines;
  * Optional (imm_ptl_compat.mixins.json, applied by IPCompatMixinPlugin only when Iris 1.11.x is loaded and the
  * targets below exist with these exact descriptors).
  */
-@Mixin(value = PipelineManager.class, remap = false)
+@Mixin(value = PipelineManager.class, priority = 500, remap = false)
 public class MixinIrisPipelineManager implements IEIrisPipelineManager {
     @Shadow
     private WorldRenderingPipeline pipeline;
@@ -32,8 +32,11 @@ public class MixinIrisPipelineManager implements IEIrisPipelineManager {
         this.pipeline = pipeline;
     }
 
-    // while a portal view renders, Iris' LevelRenderer hook gets the view's camera pipeline
-    @Inject(method = "preparePipeline", at = @At("HEAD"), cancellable = true, require = 0)
+    // while a portal view renders, Iris' LevelRenderer hook gets the view's camera pipeline.
+    // Run ahead of default-priority/order (1000) mixins (e.g. EuphoriaPatcher's IrisModernPipelineManagerMixin,
+    // Vivecraft's IrisPipelineManagerVRMixin) so they never react to the temporary portal dimension switch
+    // or destroy Iris pipelines mid-view.
+    @Inject(method = "preparePipeline", at = @At("HEAD"), cancellable = true, order = 500, require = 0)
     private void ip_cameraPipeline(NamespacedId dimension, CallbackInfoReturnable<WorldRenderingPipeline> cir) {
         WorldRenderingPipeline selected = IrisViewPipelines.current();
         if (selected != null) {

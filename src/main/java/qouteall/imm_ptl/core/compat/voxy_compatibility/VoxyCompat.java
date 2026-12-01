@@ -80,12 +80,46 @@ public final class VoxyCompat {
     }
 
     /**
+     * Prevents portal view rendering or temporary world switches (e.g. a {@code LevelExtractor.allChanged()}
+     * triggered during a same-dimension portal view) from tearing down the player's active
+     * {@code VoxyRenderSystem}, which could not be recreated while {@link #allowCreateRenderer} blocks
+     * creation during portal rendering or world switches.
+     */
+    public static boolean allowShutdownRenderer() {
+        ensureTickHookRegistered();
+        return allowShutdownRenderer(
+            PortalViewRenderer.isRenderingViews(),
+            PortalRendering.isRendering(),
+            ClientWorldLoader.getIsWorldSwitched()
+        );
+    }
+
+    static boolean allowShutdownRenderer(
+        boolean renderingViews,
+        boolean portalRendering,
+        boolean worldSwitched
+    ) {
+        return !renderingViews && !portalRendering && !worldSwitched;
+    }
+
+    /**
      * Called at {@code LevelRenderer.render} return: while rendering a portal view, clear Voxy's static
      * Iris viewport state so nothing from the portal camera leaks into the subsequent main-world render.
      */
     public static void onLevelRenderReturn() {
         ensureTickHookRegistered();
         if (!PortalViewRenderer.isRenderingViews() && !PortalRendering.isRendering()) {
+            return;
+        }
+        clearCapturedIrisViewport();
+    }
+
+    /**
+     * Safe cleanup for failed portal view renders where {@code LevelRenderer.render} threw before
+     * reaching its normal return hook. No-op if Voxy has not been active.
+     */
+    public static void clearCapturedIrisViewportIfActive() {
+        if (!voxyIrisFieldsResolved) {
             return;
         }
         clearCapturedIrisViewport();

@@ -8,6 +8,7 @@ package qouteall.imm_ptl.core.compat.iris_compatibility;
 
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.shadows.ShadowRenderer;
+import net.minecraft.client.renderer.extract.LevelExtractor;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector4fc;
 import qouteall.imm_ptl.core.compat.iris_portal_view.IrisPortalClipping;
@@ -88,5 +89,10 @@ public class IrisInterfaceOnPresent extends IrisInterface.Invoker {
     @Override
     public void releaseAllPortalViews() {
         IrisViewPipelines.clear();
+    }
+
+    @Override
+    public void syncExtractorForNonShaderView(LevelExtractor extractor) {
+        IrisViewPipelines.syncExtractorForNonShaderView(extractor);
     }
 }

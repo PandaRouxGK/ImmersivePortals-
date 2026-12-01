@@ -3,8 +3,10 @@ package qouteall.imm_ptl.core.compat;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.fabricmc.loader.api.metadata.version.VersionPredicate;
+import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
@@ -33,7 +35,13 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
     private static final String IRIS_MIXIN_PACKAGE = "qouteall.imm_ptl.core.compat.mixin.iris.";
     private static final String VOXY_MIXIN_PACKAGE = "qouteall.imm_ptl.core.compat.mixin.voxy.";
     private static final String ENTITYCULLING_MIXIN_PACKAGE = "qouteall.imm_ptl.core.compat.mixin.entityculling.";
+    private static final String EUPHORIA_MIXIN_PACKAGE = "qouteall.imm_ptl.core.compat.mixin.euphoria.";
+    private static final String SOUNDPHYSICS_MIXIN_PACKAGE = "qouteall.imm_ptl.core.compat.mixin.soundphysics.";
     private static final String IRIS_SUPPORTED = ">=1.11.0 <1.12.0";
+    private static final String LEVEL_EXTRACTOR = "net/minecraft/client/renderer/extract/LevelExtractor";
+    private static final String CLIENT_LEVEL_DESC = "Lnet/minecraft/client/multiplayer/ClientLevel;";
+    private static final String SOUNDPHYSICS_GET_PROXY_DESC =
+        "(Lnet/minecraft/client/Minecraft;)Lcom/sonicether/soundphysics/world/ClientLevelProxy;";
 
     private static final String VOXY_SETUP_VIEWPORT_DESC =
         "(Lorg/joml/Matrix4fc;Lorg/joml/Matrix4fc;Lnet/caffeinemc/mods/sodium/client/util/FogParameters;IIDDD)"
@@ -96,6 +104,12 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
         }
         if (mixinClassName.startsWith(ENTITYCULLING_MIXIN_PACKAGE)) {
             return shouldApplyEntityCullingMixin(fabricLoader, targetClassName, mixinClassName);
+        }
+        if (mixinClassName.startsWith(EUPHORIA_MIXIN_PACKAGE)) {
+            return shouldApplyEuphoriaMixin(fabricLoader, targetClassName, mixinClassName);
+        }
+        if (mixinClassName.startsWith(SOUNDPHYSICS_MIXIN_PACKAGE)) {
+            return shouldApplySoundPhysicsMixin(fabricLoader, targetClassName, mixinClassName);
         }
 
         // optional integrations from the 26.3 fork by Kurokekkon
@@ -176,6 +190,8 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
                     && hasMethod(node, "preparePipeline",
                     "(Lnet/irisshaders/iris/shaderpack/materialmap/NamespacedId;)" + WORLD_RENDERING_PIPELINE)
                     && hasMethod(node, "destroyPipeline", "()V");
+                case "MixinIrisRenderingPipeline" -> matchesIrisRenderingPipeline(node);
+                case "MixinIrisLevelExtractor" -> matchesIrisLevelExtractor(node);
                 case "MixinIrisCommonUniforms" -> hasMethod(node, "addDynamicUniforms",
                     "(Lnet/irisshaders/iris/gl/uniform/DynamicUniformHolder;Lnet/irisshaders/iris/gl/state/FogMode;)V");
                 case "MixinIrisShaderCreator" -> invokes(node, "create", SHADER_CREATOR_CREATE_DESC,
@@ -224,6 +240,7 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
                     ClassNode voxyMixin = bytecode.getClassNode("me.cortex.voxy.client.mixin.minecraft.MixinLevelRenderer");
                     ClassNode levelRenderer = bytecode.getClassNode(targetClassName);
                     yield hasMethod(voxyMixin, "voxy$createRenderer", "()V")
+                        && hasMethod(voxyMixin, "voxy$shutdownRenderer", "()V")
                         && hasMethod(levelRenderer, "render", LEVEL_RENDERER_RENDER_DESC);
                 }
                 default -> false;
@@ -269,6 +286,102 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
             LOGGER.warn("Not applying {}: its target members do not match this EntityCulling version", mixinClassName);
         }
         return ok;
+    }
+
+    private static boolean shouldApplyEuphoriaMixin(
+        FabricLoader fabricLoader, String targetClassName, String mixinClassName
+    ) {
+        if (!fabricLoader.isModLoaded("euphoria_patcher") || !fabricLoader.isModLoaded("iris")) {
+            return false;
+        }
+        String simpleName = mixinClassName.substring(EUPHORIA_MIXIN_PACKAGE.length());
+        boolean ok;
+        try {
+            ClassNode node = MixinService.getService().getBytecodeProvider().getClassNode(targetClassName);
+            ok = switch (simpleName) {
+                case "MixinEuphoriaDimensionShaderRefresh" -> matchesEuphoriaDimensionShaderRefresh(node);
+                default -> false;
+            };
+        }
+        catch (Throwable e) {
+            LOGGER.warn("Cannot inspect {} for {}", targetClassName, mixinClassName, e);
+            ok = false;
+        }
+        if (!ok) {
+            LOGGER.warn("Not applying {}: its target members do not match this Euphoria Patcher version", mixinClassName);
+        }
+        return ok;
+    }
+
+    static boolean matchesEuphoriaDimensionShaderRefresh(ClassNode node) {
+        return hasMethod(node, "beforePreparePipeline", "()V")
+            || hasMethod(node, "onSetLevelReturn", "()V")
+            || hasMethod(node, "processPending", "()V");
+    }
+
+    static boolean matchesIrisRenderingPipeline(ClassNode node) {
+        return invokes(node, "beginLevelRendering", "()V", LEVEL_EXTRACTOR, "allChanged", "()V");
+    }
+
+    static boolean matchesIrisLevelExtractor(ClassNode node) {
+        return hasMethod(node, "allChanged", "()V")
+            && hasMethod(node, "setLevel", "(" + CLIENT_LEVEL_DESC + ")V");
+    }
+
+    private static boolean shouldApplySoundPhysicsMixin(
+        FabricLoader fabricLoader, String targetClassName, String mixinClassName
+    ) {
+        if (!fabricLoader.isModLoaded("sound_physics_remastered")) {
+            return false;
+        }
+        String simpleName = mixinClassName.substring(SOUNDPHYSICS_MIXIN_PACKAGE.length());
+        boolean ok;
+        try {
+            ClassNode node = MixinService.getService().getBytecodeProvider().getClassNode(targetClassName);
+            ok = switch (simpleName) {
+                case "MixinSoundPhysicsLevelAccessUtils" -> matchesSoundPhysicsLevelAccessUtils(node);
+                default -> false;
+            };
+        }
+        catch (Throwable e) {
+            LOGGER.warn("Cannot inspect {} for {}", targetClassName, mixinClassName, e);
+            ok = false;
+        }
+        if (!ok) {
+            LOGGER.warn("Not applying {}: its target members do not match this Sound Physics Remastered version", mixinClassName);
+        }
+        return ok;
+    }
+
+    static boolean matchesSoundPhysicsLevelAccessUtils(ClassNode node) {
+        return readsField(
+            node,
+            "getClientLevelProxy",
+            SOUNDPHYSICS_GET_PROXY_DESC,
+            "net/minecraft/client/Minecraft",
+            "level",
+            CLIENT_LEVEL_DESC
+        );
+    }
+
+    private static boolean readsField(
+        ClassNode node, String name, String desc, String owner, String fieldName, String fieldDesc
+    ) {
+        MethodNode method = findMethod(node, name, desc);
+        if (method == null) {
+            return false;
+        }
+        int count = 0;
+        for (AbstractInsnNode insn : method.instructions) {
+            if (insn instanceof FieldInsnNode field
+                && field.getOpcode() == Opcodes.GETFIELD
+                && field.owner.equals(owner)
+                && field.name.equals(fieldName)
+                && field.desc.equals(fieldDesc)) {
+                count++;
+            }
+        }
+        return count == 1;
     }
 
     private static boolean hasField(ClassNode node, String name, String desc) {

@@ -5,9 +5,13 @@
   "plugin": "qouteall.imm_ptl.core.compat.IPCompatMixinPlugin",
   "client": [
     "iris.MixinIrisPipelineManager",
+    "iris.MixinIrisRenderingPipeline",
+    "iris.MixinIrisLevelExtractor",
     "iris.MixinIrisCommonUniforms",
     "iris.MixinIrisShaderCreator",
     "iris.MixinIrisHandRenderer",
+    "euphoria.MixinEuphoriaDimensionShaderRefresh",
+    "soundphysics.MixinSoundPhysicsLevelAccessUtils",
     "voxy.MixinVoxyRenderSystem",
     "voxy.MixinVoxyIrisPipelineData",
     "voxy.MixinVoxyLevelRenderer",

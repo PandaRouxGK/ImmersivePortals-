@@ -918,6 +918,7 @@ public class PortalViewRenderer {
         activeTarget = null;
         activeLightmap = null;
         pendingObliqueSlice = null;
+        qouteall.imm_ptl.core.compat.voxy_compatibility.VoxyCompat.clearCapturedIrisViewportIfActive();
         // the failed LevelRenderer.render left vanilla's shared feature frame open, which would crash the
         // next render ("PreparedFrame already in use"): release it
         try {
@@ -1268,6 +1269,10 @@ public class PortalViewRenderer {
             );
         }
         activeLightmap = destLightmap.getTextureView();
+        if (!irisView) {
+            qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.invoker
+                .syncExtractorForNonShaderView(destExtractor);
+        }
         destExtractor.extract(deltaTracker, camera, partialTick);
 
         // the extraction may have updated the camera state
