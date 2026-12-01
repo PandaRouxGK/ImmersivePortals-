@@ -218,6 +218,8 @@ public class ClientWorldLoader {
         
         CLIENT_WORLD_MAP.clear();
         WORLD_RENDERER_MAP.clear();
+        WORLD_EXTRACTOR_MAP.clear();
+        PARTICLE_ENGINE_MAP.clear();
         
         disposeRenderHelpers();
         

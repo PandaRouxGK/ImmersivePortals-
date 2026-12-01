@@ -4,37 +4,73 @@ import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
+import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import qouteall.imm_ptl.core.ClientWorldLoader;
+import qouteall.imm_ptl.core.IPCGlobal;
 import qouteall.imm_ptl.core.IPGlobal;
+import qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface;
 import qouteall.imm_ptl.core.render.context_management.PortalRendering;
 import qouteall.imm_ptl.core.render.portalview.PortalViewRenderer;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * Runtime helpers for Voxy compatibility (loaded only when Voxy compat mixins run).
  * Uses zero compile-time Voxy types so Immersive Portals builds and runs cleanly without Voxy.
+ * <p>
+ * Keeps up to {@link #MAX_WARM_RENDERERS} recently <em>visited</em> dimensions' {@code VoxyRenderSystem}
+ * instances warm in an access-order LRU cache so walking back and forth through portals (e.g. Overworld
+ * &#x2194; Nether) reuses the already-built Voxy renderers with 0 ms teardown/rebuild overhead, while still:
+ * <ul>
+ *   <li>Blocking unvisited portal-only dimensions from allocating a {@code VoxyRenderSystem} during portal
+ *       view rendering or temporary world switches.</li>
+ *   <li>Deferring first-time {@code VoxyRenderSystem} creation for a newly entered dimension until the
+ *       first frame has rendered and Iris' active main pipeline matches that dimension (preventing the
+ *       cross-dimension race where Voxy bound to the outgoing dimension's {@code IrisVoxyRenderPipelineData}
+ *       or rebuilt twice in one crossing).</li>
+ *   <li>Shutting down all warm renderers whenever Iris destroys its pipelines (shader toggle, pack switch,
+ *       or Euphoria dimension swap), because each {@code IrisVoxyRenderPipeline} holds a 1:1 reference to
+ *       an Iris pipeline's {@code IrisVoxyRenderPipelineData}.</li>
+ * </ul>
  */
 @Environment(EnvType.CLIENT)
 public final class VoxyCompat {
     private static final Logger LOGGER = LoggerFactory.getLogger("ImmPtlVoxyCompat");
 
+    public static final int MAX_WARM_RENDERERS = 3;
+
     private static volatile boolean creatingIrisViewPipeline = false;
-    private static final AtomicBoolean tickHookRegistered = new AtomicBoolean(false);
-    private static LevelRenderer lastActiveRenderer = null;
+    private static boolean forceAllowShutdown = false;
+    private static final AtomicBoolean hooksRegistered = new AtomicBoolean(false);
+
+    private static final WarmRendererCache<LevelRenderer> WARM_CACHE =
+        new WarmRendererCache<>(MAX_WARM_RENDERERS);
+    private static @Nullable LevelRenderer lastRenderedMainRenderer = null;
+    private static @Nullable LevelRenderer attemptedCreateForRenderer = null;
+    private static int attemptedCreateGeneration = -1;
 
     private static boolean voxyRendererMethodsResolved = false;
-    private static Method voxyGetRenderSystemMethod = null;
-    private static Method voxyShutdownRendererMethod = null;
-    private static Method voxyCreateRendererMethod = null;
+    private static @Nullable Method voxyGetRenderSystemMethod = null;
+    private static @Nullable Method voxyShutdownRendererMethod = null;
+    private static @Nullable Method voxyCreateRendererMethod = null;
 
     private static boolean voxyIrisFieldsResolved = false;
-    private static Field irisCapturedViewportField = null;
-    private static Field irisUsedViewportField = null;
+    private static @Nullable Field irisCapturedViewportField = null;
+    private static @Nullable Field irisUsedViewportField = null;
 
     private VoxyCompat() {}
 
@@ -43,7 +79,7 @@ public final class VoxyCompat {
     }
 
     public static boolean shouldSuppressVoxyRender() {
-        ensureTickHookRegistered();
+        ensureHooksRegistered();
         return PortalViewRenderer.isRenderingViews() || PortalRendering.isRendering();
     }
 
@@ -54,12 +90,14 @@ public final class VoxyCompat {
     }
 
     /**
-     * Prevents secondary {@link ClientWorldLoader} {@link LevelRenderer} instances from each allocating
-     * their own multi-GB {@code VoxyRenderSystem}. Only the player's current physical dimension's
-     * {@link LevelRenderer} is allowed to hold an active {@code VoxyRenderSystem}.
+     * Prevents unvisited secondary {@link ClientWorldLoader} {@link LevelRenderer} instances from allocating
+     * a {@code VoxyRenderSystem} while rendering portal views or switching worlds temporarily. Only the
+     * player's current physical dimension's {@link LevelRenderer} is allowed to create a new
+     * {@code VoxyRenderSystem}; up to {@link #MAX_WARM_RENDERERS} recently visited dimensions stay warm in
+     * {@link #WARM_CACHE} and older ones are evicted before creation.
      */
     public static boolean allowCreateRenderer(LevelRenderer candidate) {
-        ensureTickHookRegistered();
+        ensureHooksRegistered();
 
         if (PortalViewRenderer.isRenderingViews()
             || PortalRendering.isRendering()
@@ -74,14 +112,24 @@ public final class VoxyCompat {
             if (playerRenderer != null && candidate != playerRenderer) {
                 return false;
             }
-            // Release any stale VoxyRenderSystem still held by another dimension's LevelRenderer BEFORE
-            // allocating the new dimension's multi-GB VoxyRenderSystem (e.g. during a mid-frame seamless
-            // portal teleportation before POST_CLIENT_TICK_EVENT runs syncActiveDimensionRenderer()).
-            shutdownInactiveRenderers(candidate);
-            lastActiveRenderer = candidate;
         }
 
+        int currentGeneration = IrisInterface.invoker.getPipelineGeneration();
+        evictOverflowOrStaleRenderers(candidate, currentGeneration);
+        WARM_CACHE.touch(candidate, currentGeneration);
         return true;
+    }
+
+    /**
+     * Called at TAIL of {@code voxy$createRenderer}: if Voxy declined to create a renderer (e.g. Voxy
+     * disabled in config), drop any tentative cache entry so it does not consume a warm slot.
+     */
+    public static void onAfterCreateRenderer(LevelRenderer renderer) {
+        ensureHooksRegistered();
+        resolveVoxyRendererMethods();
+        if (!hasVoxyRenderSystem(renderer)) {
+            WARM_CACHE.remove(renderer);
+        }
     }
 
     /**
@@ -91,11 +139,12 @@ public final class VoxyCompat {
      * creation during portal rendering or world switches.
      */
     public static boolean allowShutdownRenderer() {
-        ensureTickHookRegistered();
+        ensureHooksRegistered();
         return allowShutdownRenderer(
             PortalViewRenderer.isRenderingViews(),
             PortalRendering.isRendering(),
-            ClientWorldLoader.getIsWorldSwitched()
+            ClientWorldLoader.getIsWorldSwitched(),
+            forceAllowShutdown
         );
     }
 
@@ -104,19 +153,96 @@ public final class VoxyCompat {
         boolean portalRendering,
         boolean worldSwitched
     ) {
-        return !renderingViews && !portalRendering && !worldSwitched;
+        return allowShutdownRenderer(renderingViews, portalRendering, worldSwitched, false);
+    }
+
+    static boolean allowShutdownRenderer(
+        boolean renderingViews,
+        boolean portalRendering,
+        boolean worldSwitched,
+        boolean forceAllow
+    ) {
+        return forceAllow || (!renderingViews && !portalRendering && !worldSwitched);
+    }
+
+    public static void onShutdownRenderer(LevelRenderer renderer) {
+        ensureHooksRegistered();
+        WARM_CACHE.remove(renderer);
     }
 
     /**
-     * Called at {@code LevelRenderer.render} return: while rendering a portal view, clear Voxy's static
-     * Iris viewport state so nothing from the portal camera leaks into the subsequent main-world render.
+     * Called at HEAD of Iris' {@code PipelineManager.destroyPipeline()} (before Iris frees its per-dimension
+     * {@code IrisRenderingPipeline} render targets). Shuts down all warm {@code VoxyRenderSystem}s so none
+     * retain stale {@code IrisVoxyRenderPipelineData} references and the active dimension cleanly rebuilds
+     * Voxy once the new Iris pipeline is prepared.
      */
-    public static void onLevelRenderReturn() {
-        ensureTickHookRegistered();
-        if (!PortalViewRenderer.isRenderingViews() && !PortalRendering.isRendering()) {
+    public static void onIrisPipelinesDestroyed() {
+        if (!hooksRegistered.get()) {
             return;
         }
-        clearCapturedIrisViewport();
+        if (PortalViewRenderer.isRenderingViews()
+            || PortalRendering.isRendering()
+            || ClientWorldLoader.getIsWorldSwitched()) {
+            return;
+        }
+        shutdownAllKnownRenderers();
+    }
+
+    /**
+     * Called at HEAD of Voxy's {@code ClientSessionEvents.sessionEnd()} (before {@code VoxyCommon.shutdownInstance()}).
+     * Guarantees every warm secondary {@code VoxyRenderSystem} releases its {@code WorldEngine} refcount before
+     * {@code VoxyInstance.shutdown()} waits for all worlds to become unused.
+     */
+    public static void onClientSessionEnd() {
+        if (!hooksRegistered.get() && !ClientWorldLoader.getIsInitialized()) {
+            return;
+        }
+        shutdownAllKnownRenderers();
+    }
+
+    private static void shutdownAllKnownRenderers() {
+        resolveVoxyRendererMethods();
+        if (voxyGetRenderSystemMethod != null && voxyShutdownRendererMethod != null) {
+            boolean prevForce = forceAllowShutdown;
+            forceAllowShutdown = true;
+            try {
+                for (LevelRenderer renderer : collectKnownRenderers()) {
+                    if (hasVoxyRenderSystem(renderer)) {
+                        invokeNoArg(voxyShutdownRendererMethod, renderer, "voxy$shutdownRenderer");
+                    }
+                }
+            }
+            finally {
+                forceAllowShutdown = prevForce;
+            }
+        }
+        WARM_CACHE.clear();
+        lastRenderedMainRenderer = null;
+        attemptedCreateForRenderer = null;
+        attemptedCreateGeneration = -1;
+    }
+
+    /**
+     * Called at {@code LevelRenderer.render} return:
+     * <ul>
+     *   <li>During portal views: clear Voxy's static Iris viewport state so nothing leaks to the main render.</li>
+     *   <li>On main-world renders: record {@link #lastRenderedMainRenderer} and refresh LRU recency.</li>
+     * </ul>
+     */
+    public static void onLevelRenderReturn(LevelRenderer renderer) {
+        ensureHooksRegistered();
+        if (PortalViewRenderer.isRenderingViews() || PortalRendering.isRendering()) {
+            clearCapturedIrisViewport();
+            return;
+        }
+        if (ClientWorldLoader.getIsWorldSwitched()) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && renderer == mc.levelRenderer) {
+            lastRenderedMainRenderer = renderer;
+            WARM_CACHE.touchIfPresent(renderer);
+        }
     }
 
     /**
@@ -130,21 +256,32 @@ public final class VoxyCompat {
         clearCapturedIrisViewport();
     }
 
-    private static void ensureTickHookRegistered() {
-        if (tickHookRegistered.compareAndSet(false, true)) {
+    private static void ensureHooksRegistered() {
+        if (hooksRegistered.compareAndSet(false, true)) {
             IPGlobal.POST_CLIENT_TICK_EVENT.register(VoxyCompat::syncActiveDimensionRenderer);
+            IPCGlobal.CLIENT_CLEANUP_EVENT.register(VoxyCompat::onClientCleanup);
+            IPCGlobal.CLIENT_EXIT_EVENT.register(VoxyCompat::onClientCleanup);
         }
     }
 
+    private static void onClientCleanup() {
+        shutdownAllKnownRenderers();
+    }
+
     /**
-     * Keeps Voxy attached to the player's physical dimension across seamless portal teleports:
-     * shuts down any stale {@code VoxyRenderSystem} left on a non-active dimension's {@link LevelRenderer},
-     * and initializes Voxy on the newly entered dimension's {@link LevelRenderer}.
+     * Keeps Voxy attached to the player's physical dimension across seamless portal teleports without
+     * tearing down recently visited dimensions:
+     * <ul>
+     *   <li>If the active dimension already has a warm {@code VoxyRenderSystem} for the current Iris
+     *       pipeline generation, this is a 0 ms cache hit.</li>
+     *   <li>Otherwise, waits until at least one main frame has rendered in the new dimension and Iris'
+     *       active pipeline matches that dimension, then evicts only overflow/stale entries and creates
+     *       Voxy once.</li>
+     * </ul>
      */
     private static void syncActiveDimensionRenderer() {
         Minecraft mc = Minecraft.getInstance();
         if (!ClientWorldLoader.getIsInitialized() || mc.player == null || mc.level == null) {
-            lastActiveRenderer = null;
             return;
         }
         if (PortalViewRenderer.isRenderingViews()
@@ -166,44 +303,188 @@ public final class VoxyCompat {
             return;
         }
 
-        // Release VRAM held by any background portal dimension's LevelRenderer
-        shutdownInactiveRenderers(activeRenderer);
+        int currentGeneration = IrisInterface.invoker.getPipelineGeneration();
+        boolean hasSystem = hasVoxyRenderSystem(activeRenderer);
 
-        // On dimension transition, bring up Voxy on the newly active LevelRenderer (if not already present)
-        if (activeRenderer != lastActiveRenderer) {
-            lastActiveRenderer = activeRenderer;
-            if (!hasVoxyRenderSystem(activeRenderer)) {
-                invokeNoArg(voxyCreateRendererMethod, activeRenderer, "voxy$createRenderer");
+        if (hasSystem) {
+            Integer recordedGen = WARM_CACHE.getGeneration(activeRenderer);
+            if (recordedGen != null && recordedGen != currentGeneration) {
+                // Stale renderer from a previous Iris pipeline generation: shut it down now and wait for
+                // the new dimension's Iris pipeline before recreating.
+                invokeNoArg(voxyShutdownRendererMethod, activeRenderer, "voxy$shutdownRenderer");
+                WARM_CACHE.remove(activeRenderer);
+                hasSystem = false;
+            }
+            else {
+                WARM_CACHE.touch(activeRenderer, currentGeneration);
+                evictOverflowOrStaleRenderers(activeRenderer, currentGeneration);
+                return;
             }
         }
+
+        boolean mainFrameRendered = lastRenderedMainRenderer == activeRenderer;
+        boolean irisReady = IrisInterface.invoker.isMainPipelineReadyForCurrentDimension();
+        boolean alreadyAttempted =
+            attemptedCreateForRenderer == activeRenderer && attemptedCreateGeneration == currentGeneration;
+
+        if (!shouldCreateForActiveRenderer(hasSystem, mainFrameRendered, irisReady, alreadyAttempted)) {
+            return;
+        }
+
+        attemptedCreateForRenderer = activeRenderer;
+        attemptedCreateGeneration = currentGeneration;
+        evictOverflowOrStaleRenderers(activeRenderer, currentGeneration);
+        invokeNoArg(voxyCreateRendererMethod, activeRenderer, "voxy$createRenderer");
     }
 
-    private static void shutdownInactiveRenderers(LevelRenderer activeRenderer) {
+    static boolean shouldCreateForActiveRenderer(
+        boolean hasSystem,
+        boolean mainFrameRendered,
+        boolean irisPipelineReady,
+        boolean alreadyAttemptedForGeneration
+    ) {
+        return !hasSystem && mainFrameRendered && irisPipelineReady && !alreadyAttemptedForGeneration;
+    }
+
+    private static void evictOverflowOrStaleRenderers(LevelRenderer activeRenderer, int currentGeneration) {
         resolveVoxyRendererMethods();
         if (voxyGetRenderSystemMethod == null || voxyShutdownRendererMethod == null) {
             return;
         }
-        enforceSingleActiveBeforeCreate(
+        WARM_CACHE.evictForActive(
             activeRenderer,
-            ClientWorldLoader.WORLD_RENDERER_MAP.values(),
+            collectKnownRenderers(),
+            currentGeneration,
             VoxyCompat::hasVoxyRenderSystem,
             lr -> invokeNoArg(voxyShutdownRendererMethod, lr, "voxy$shutdownRenderer")
         );
     }
 
+    private static List<LevelRenderer> collectKnownRenderers() {
+        Set<LevelRenderer> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        List<LevelRenderer> all = new ArrayList<>();
+        for (LevelRenderer lr : WARM_CACHE.snapshotKeys()) {
+            if (lr != null && seen.add(lr)) {
+                all.add(lr);
+            }
+        }
+        for (LevelRenderer lr : ClientWorldLoader.WORLD_RENDERER_MAP.values()) {
+            if (lr != null && seen.add(lr)) {
+                all.add(lr);
+            }
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.levelRenderer != null && seen.add(mc.levelRenderer)) {
+            all.add(mc.levelRenderer);
+        }
+        return all;
+    }
+
     /**
-     * Pure helper for unit-testing single-active-renderer enforcement: shuts down every inactive
-     * entry before allowing the newly active renderer to be created.
+     * Pure access-order LRU tracker for visited dimensions' {@code VoxyRenderSystem}s (unit-testable
+     * without Minecraft/Voxy classes).
+     * <p>
+     * Generations are stored in a separate map so querying a renderer's generation during eviction
+     * never disturbs the access-order {@link LinkedHashMap} LRU ordering.
      */
-    static <T> void enforceSingleActiveBeforeCreate(
-        T active,
-        Iterable<T> allRenderers,
-        java.util.function.Predicate<T> hasSystem,
-        java.util.function.Consumer<T> shutdown
-    ) {
-        for (T lr : allRenderers) {
-            if (lr != active && hasSystem.test(lr)) {
-                shutdown.accept(lr);
+    static final class WarmRendererCache<T> {
+        private final int maxWarm;
+        private final LinkedHashMap<T, Boolean> lru = new LinkedHashMap<>(8, 0.75f, true);
+        private final Map<T, Integer> generations = new java.util.HashMap<>();
+
+        WarmRendererCache(int maxWarm) {
+            this.maxWarm = Math.max(1, maxWarm);
+        }
+
+        void touch(T renderer, int generation) {
+            lru.put(renderer, Boolean.TRUE);
+            generations.put(renderer, generation);
+        }
+
+        void touchIfPresent(T renderer) {
+            if (lru.containsKey(renderer)) {
+                lru.get(renderer);
+            }
+        }
+
+        @Nullable
+        Integer getGeneration(T renderer) {
+            return generations.get(renderer);
+        }
+
+        void remove(T renderer) {
+            lru.remove(renderer);
+            generations.remove(renderer);
+        }
+
+        void clear() {
+            lru.clear();
+            generations.clear();
+        }
+
+        int size() {
+            return lru.size();
+        }
+
+        List<T> snapshotKeys() {
+            return new ArrayList<>(lru.keySet());
+        }
+
+        /**
+         * Prepares the cache for {@code active} to hold a {@code VoxyRenderSystem} at {@code currentGeneration}:
+         * <ol>
+         *   <li>Prunes cache entries that no longer have a live system.</li>
+         *   <li>Shuts down any inactive renderer that holds a live system outside the cache (unvisited)
+         *       or with a stale Iris pipeline generation.</li>
+         *   <li>Evicts the least-recently-used inactive warm renderer(s) until at most {@code maxWarm - 1}
+         *       inactive renderers remain warm (leaving room for {@code active}).</li>
+         * </ol>
+         */
+        void evictForActive(
+            T active,
+            Iterable<T> allRenderers,
+            int currentGeneration,
+            Predicate<T> hasSystem,
+            Consumer<T> shutdown
+        ) {
+            // Drop any dead cache entries first so LRU size reflects actual live systems
+            Iterator<T> pruneIt = lru.keySet().iterator();
+            while (pruneIt.hasNext()) {
+                T key = pruneIt.next();
+                if (key != active && !hasSystem.test(key)) {
+                    pruneIt.remove();
+                    generations.remove(key);
+                }
+            }
+
+            // Shut down any inactive renderer that is either unvisited (not in cache) or stale-generation
+            for (T lr : allRenderers) {
+                if (lr == active || !hasSystem.test(lr)) {
+                    continue;
+                }
+                Integer recordedGen = generations.get(lr);
+                if (recordedGen == null || recordedGen != currentGeneration) {
+                    lru.remove(lr);
+                    generations.remove(lr);
+                    shutdown.accept(lr);
+                }
+            }
+
+            // Count remaining live inactive warm renderers in LRU->MRU order; keep at most (maxWarm - 1)
+            List<T> inactiveLru = new ArrayList<>();
+            for (T lr : lru.keySet()) {
+                if (lr != active && hasSystem.test(lr)) {
+                    inactiveLru.add(lr);
+                }
+            }
+
+            int allowedInactive = maxWarm - 1;
+            int excess = inactiveLru.size() - allowedInactive;
+            for (int i = 0; i < excess; i++) {
+                T victim = inactiveLru.get(i);
+                lru.remove(victim);
+                generations.remove(victim);
+                shutdown.accept(victim);
             }
         }
     }

@@ -40,4 +40,16 @@ public class MixinEuphoriaDimensionShaderRefresh {
             ci.cancel();
         }
     }
+
+    @Inject(method = "applySwap", at = @At("HEAD"), cancellable = true, require = 0)
+    private static void ip_skipEquivalentDimensionSwap(
+        String targetDimension,
+        boolean fastPath,
+        CallbackInfo ci
+    ) {
+        if (EuphoriaPatcherCompat.shouldSuppressDimensionRefresh()
+            || EuphoriaPatcherCompat.shouldSkipEquivalentDimensionSwap(targetDimension)) {
+            ci.cancel();
+        }
+    }
 }

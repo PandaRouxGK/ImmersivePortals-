@@ -82,6 +82,16 @@ public class IrisInterfaceOnPresent extends IrisInterface.Invoker {
     }
 
     @Override
+    public boolean hasPortalViewPipeline(UUID portalId) {
+        return IrisViewPipelines.hasPipeline(portalId);
+    }
+
+    @Override
+    public boolean isMainPipelineReadyForCurrentDimension() {
+        return IrisViewPipelines.isMainPipelineReadyForCurrentDimension();
+    }
+
+    @Override
     public void releasePortalView(UUID portalId) {
         IrisViewPipelines.release(portalId);
     }

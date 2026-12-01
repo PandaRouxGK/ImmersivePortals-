@@ -85,6 +85,20 @@ public class IrisInterface {
         /** Releases camera pipelines that were not used for a while. */
         public void onFrameStart(long frame) {}
 
+        /** Whether a cached Iris camera pipeline already exists for this portal view. */
+        public boolean hasPortalViewPipeline(UUID portalId) {
+            return false;
+        }
+
+        /**
+         * Whether Iris' active main-world pipeline has already been prepared for the player's
+         * current physical dimension (used by Voxy compat so Voxy does not bind a new dimension's
+         * {@code VoxyRenderSystem} to the outgoing dimension's {@code IrisVoxyRenderPipelineData}).
+         */
+        public boolean isMainPipelineReadyForCurrentDimension() {
+            return true;
+        }
+
         public void releasePortalView(UUID portalId) {}
 
         public void releaseAllPortalViews() {}
@@ -187,16 +201,17 @@ public class IrisInterface {
         }
 
         /**
-         * Whether a portal-view {@code IrisRenderingPipeline.beginLevelRendering()} call may skip
+         * Whether {@code IrisRenderingPipeline.beginLevelRendering()} may skip
          * {@code LevelExtractor.allChanged()} because this exact extractor is already synced to the
-         * current complete shader {@link WorldSettingsSnapshot}.
+         * current complete shader {@link WorldSettingsSnapshot}. Applies to both portal views and
+         * main-world renders (e.g. after crossing a portal into a dimension whose extractor was
+         * already initialized or reloaded with identical Iris settings).
          */
-        public boolean shouldSkipPortalViewAllChanged(
-            boolean inPortalView,
+        public boolean shouldSkipAllChanged(
             @Nullable Object extractor,
             @Nullable WorldSettingsSnapshot current
         ) {
-            if (!inPortalView || extractor == null || current == null || !current.hasShaderMaterialMaps()) {
+            if (extractor == null || current == null || !current.hasShaderMaterialMaps()) {
                 return false;
             }
             WorldSettingsSnapshot synced = syncedByExtractor.get(extractor);

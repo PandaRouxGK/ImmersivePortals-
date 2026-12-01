@@ -214,6 +214,8 @@ public class PortalViewRenderer {
         public boolean flipped = false;
         // the target belongs to the portal (Iris camera pipeline views), it is not returned to the pool
         public boolean persistentTarget = false;
+        // first-time Iris pipeline compilation deferred for warmup frames so the placeholder appears first
+        public boolean placeholderOnly = false;
 
         PortalView(Portal portal, TextureTarget target) {
             this.portal = portal;
@@ -228,12 +230,15 @@ public class PortalViewRenderer {
     private static final float PLACEHOLDER_MAX_WAIT_SECONDS = 8.0f;
     private static final float PLACEHOLDER_MIN_SECONDS = 0.35f;
     private static final int PLACEHOLDER_READY_FRAMES = 3;
+    private static final long PLACEHOLDER_STATE_EXPIRY_NANOS = PortalViewIrisPolicy.IDLE_EXPIRY_NANOS;
 
     private static class PlaceholderState {
         float waitedSeconds = 0;
         int readyFrames = 0;
+        int placeholderShownFrames = 0;
         float fade = 0; // 0: placeholder fully opaque, 1: view fully revealed
         long lastSeenFrame;
+        long lastSeenNanos;
     }
 
     private static final java.util.Map<java.util.UUID, PlaceholderState> placeholderStates = new java.util.HashMap<>();
@@ -263,6 +268,27 @@ public class PortalViewRenderer {
             && !netherPortal.isOneWay();
     }
 
+    private static boolean hasLoadingPlaceholder(Portal portal) {
+        return usesLoadingPlaceholder(portal)
+            || portal instanceof qouteall.imm_ptl.core.portal.EndPortalEntity;
+    }
+
+    /**
+     * Pure helper deciding whether to show the loading placeholder for a warmup frame instead of
+     * synchronously compiling a brand-new Iris camera pipeline on the very first frame a portal appears
+     * (or stacking multiple first-time compilations in one frame).
+     */
+    static boolean shouldDeferFirstIrisCompile(
+        boolean usesPlaceholder,
+        boolean hasCachedPipeline,
+        boolean alreadyCompiledNewThisFrame,
+        int placeholderShownFrames
+    ) {
+        return PortalViewIrisPolicy.shouldDeferFirstIrisCompile(
+            usesPlaceholder, hasCachedPipeline, alreadyCompiledNewThisFrame, placeholderShownFrames
+        );
+    }
+
     // end portals: the vanilla end portal star effect (copy of rendertype_end_portal with an opacity) as the placeholder
     public static final RenderPipeline PORTAL_END_PLACEHOLDER_PIPELINE = RenderPipeline.builder(
             net.minecraft.client.renderer.RenderPipelines.GLOBALS_SNIPPET
@@ -289,7 +315,8 @@ public class PortalViewRenderer {
     // pack's G-buffer programs instead of the oblique near plane. Iris' final pass overwrites the main target at the
     // end of LevelRenderer.render, so the main panes are drawn after it (onAfterMainLevelRender).
     public static final int MAX_VIEWS_WITH_SHADERS = 2;
-    private static final long IRIS_TARGET_EXPIRY_FRAMES = 200;
+    private static final int MAX_IRIS_TARGETS = PortalViewIrisPolicy.MAX_CACHED_PIPELINES;
+    static final long IRIS_TARGET_IDLE_EXPIRY_NANOS = PortalViewIrisPolicy.IDLE_EXPIRY_NANOS;
     // a shader pack is active this frame
     private static boolean shaderPackFrame = false;
     // portal views are rendered through Iris camera pipelines this frame
@@ -308,13 +335,31 @@ public class PortalViewRenderer {
     // GameRenderer.mainRenderTarget() changes, so a camera pipeline must always render into the same target
     private static final class IrisViewTarget {
         TextureTarget target;
-        long lastUsedFrame;
+        long lastUsedNanos;
     }
 
-    private static final java.util.Map<java.util.UUID, IrisViewTarget> irisTargets = new java.util.HashMap<>();
+    private static final java.util.LinkedHashMap<java.util.UUID, IrisViewTarget> irisTargets =
+        new java.util.LinkedHashMap<>(8, 0.75f, true);
 
     private static TextureTarget acquireIrisTarget(java.util.UUID portalId, int width, int height) {
-        IrisViewTarget entry = irisTargets.computeIfAbsent(portalId, k -> new IrisViewTarget());
+        IrisViewTarget entry = irisTargets.get(portalId);
+        if (entry == null) {
+            while (irisTargets.size() >= MAX_IRIS_TARGETS) {
+                java.util.UUID oldestId = irisTargets.keySet().iterator().next();
+                IrisViewTarget oldest = irisTargets.remove(oldestId);
+                try {
+                    if (oldest != null && oldest.target != null) {
+                        oldest.target.destroyBuffers();
+                    }
+                    qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.invoker.releasePortalView(oldestId);
+                }
+                catch (Throwable e) {
+                    LOGGER.error("Failed to evict the Iris portal view resources of {}", oldestId, e);
+                }
+            }
+            entry = new IrisViewTarget();
+            irisTargets.put(portalId, entry);
+        }
         if (entry.target != null && (entry.target.width != width || entry.target.height != height)) {
             entry.target.destroyBuffers();
             entry.target = null;
@@ -322,19 +367,19 @@ public class PortalViewRenderer {
         if (entry.target == null) {
             entry.target = new TextureTarget("Portal view (Iris)", width, height, true, GpuFormat.RGBA8_UNORM);
         }
-        entry.lastUsedFrame = frameCounter;
+        entry.lastUsedNanos = System.nanoTime();
         return entry.target;
     }
 
     /** Releases persistent Iris targets and camera pipelines (all of them, or the ones unused for a while). */
-    private static void releaseIrisViewResources(boolean all) {
+    private static void releaseIrisViewResources(boolean all, long nowNanos) {
         if (irisTargets.isEmpty() && !all) {
             return;
         }
         java.util.Iterator<java.util.Map.Entry<java.util.UUID, IrisViewTarget>> iterator = irisTargets.entrySet().iterator();
         while (iterator.hasNext()) {
             java.util.Map.Entry<java.util.UUID, IrisViewTarget> entry = iterator.next();
-            if (all || frameCounter - entry.getValue().lastUsedFrame > IRIS_TARGET_EXPIRY_FRAMES) {
+            if (all || nowNanos - entry.getValue().lastUsedNanos > IRIS_TARGET_IDLE_EXPIRY_NANOS) {
                 try {
                     if (entry.getValue().target != null) {
                         entry.getValue().target.destroyBuffers();
@@ -625,10 +670,18 @@ public class PortalViewRenderer {
     }
 
     /** @return 0 when the placeholder is fully opaque, 1 when the portal view is fully visible */
-    private static float updatePlaceholder(PortalView view, float deltaSeconds) {
+    private static float updatePlaceholder(PortalView view, float deltaSeconds, boolean warmupOnly) {
         PlaceholderState state = placeholderStates.computeIfAbsent(view.portal.getUUID(), k -> new PlaceholderState());
         state.lastSeenFrame = frameCounter;
+        state.lastSeenNanos = placeholderLastNanos == 0 ? System.nanoTime() : placeholderLastNanos;
+        if (warmupOnly) {
+            state.placeholderShownFrames++;
+            state.waitedSeconds += deltaSeconds;
+            state.readyFrames = 0;
+            return 0.0f;
+        }
         if (state.fade < 1) {
+            state.placeholderShownFrames++;
             state.waitedSeconds += deltaSeconds;
             if (view.ready) {
                 state.readyFrames++;
@@ -729,7 +782,7 @@ public class PortalViewRenderer {
             sampler = null;
         }
         // world change / disconnect: Iris camera pipelines and their targets
-        releaseIrisViewResources(true);
+        releaseIrisViewResources(true, System.nanoTime());
         irisReleasePending = false;
         irisFailed = false;
     }
@@ -802,11 +855,11 @@ public class PortalViewRenderer {
             try {
                 if (irisReleasePending || (!shaderPackFrame && !irisTargets.isEmpty())) {
                     // after a failure, or the pack was disabled: everything
-                    releaseIrisViewResources(true);
+                    releaseIrisViewResources(true, nowNanos);
                     irisReleasePending = false;
                 }
                 else {
-                    releaseIrisViewResources(false);
+                    releaseIrisViewResources(false, nowNanos);
                 }
                 iris.onFrameStart(frameCounter);
             }
@@ -874,11 +927,29 @@ public class PortalViewRenderer {
         isRenderingViews = true;
         try {
             Profiler.get().push("imm_ptl_portal_views");
+            boolean compiledNewIrisPipelineThisFrame = false;
             for (Portal portal : portals) {
                 if (irisViewsThisFrame && irisFailed) {
                     // an earlier view of this frame failed
                     views.add(new PortalView(portal, null));
                     continue;
+                }
+                boolean hasCachedIrisPipeline = false;
+                if (irisViewsThisFrame) {
+                    hasCachedIrisPipeline = iris.hasPortalViewPipeline(portal.getUUID());
+                    PlaceholderState existingPlaceholder = placeholderStates.get(portal.getUUID());
+                    int shownFrames = existingPlaceholder == null ? 0 : existingPlaceholder.placeholderShownFrames;
+                    if (shouldDeferFirstIrisCompile(
+                        hasLoadingPlaceholder(portal),
+                        hasCachedIrisPipeline,
+                        compiledNewIrisPipelineThisFrame,
+                        shownFrames
+                    )) {
+                        PortalView deferred = new PortalView(portal, null);
+                        deferred.placeholderOnly = true;
+                        views.add(deferred);
+                        continue;
+                    }
                 }
                 // Iris' singleton scratch state (fog, captured matrices, shadow statics) is overwritten by the
                 // destination's extraction and render
@@ -888,6 +959,9 @@ public class PortalViewRenderer {
                         restoreIrisState = iris.preserveCameraState();
                     }
                     renderPortalView(gameRenderer, deltaTracker, camera, portal, null, null, false, views);
+                    if (irisViewsThisFrame && !hasCachedIrisPipeline) {
+                        compiledNewIrisPipelineThisFrame = true;
+                    }
                 }
                 catch (Throwable e) {
                     recoverFromFailedView(gameRenderer);
@@ -1386,9 +1460,13 @@ public class PortalViewRenderer {
         }
 
         float deltaSeconds = frameDeltaSeconds;
+        long nowNanos = placeholderLastNanos == 0 ? System.nanoTime() : placeholderLastNanos;
 
         for (PortalView view : list) {
             if (view.target == null) {
+                if (view.placeholderOnly) {
+                    updatePlaceholder(view, deltaSeconds, true);
+                }
                 drawShaderFallback(view, mainTarget, viewRotation, cameraPos);
                 continue;
             }
@@ -1399,7 +1477,7 @@ public class PortalViewRenderer {
             if (!netherPlaceholder && !endPlaceholder) {
                 continue;
             }
-            float fade = updatePlaceholder(view, deltaSeconds);
+            float fade = updatePlaceholder(view, deltaSeconds, false);
             if (fade < 1) {
                 if (endPlaceholder) {
                     if (!endPlaceholderBroken) {
@@ -1418,7 +1496,7 @@ public class PortalViewRenderer {
                 }
             }
         }
-        placeholderStates.values().removeIf(state -> frameCounter - state.lastSeenFrame > 600);
+        placeholderStates.values().removeIf(state -> nowNanos - state.lastSeenNanos > PLACEHOLDER_STATE_EXPIRY_NANOS);
     }
 
     private static void drawPlaceholder(

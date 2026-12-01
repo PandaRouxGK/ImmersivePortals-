@@ -38,11 +38,16 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
     private static final String EUPHORIA_MIXIN_PACKAGE = "qouteall.imm_ptl.core.compat.mixin.euphoria.";
     private static final String FWA_MIXIN_PACKAGE = "qouteall.imm_ptl.core.compat.mixin.fwa.";
     private static final String SOUNDPHYSICS_MIXIN_PACKAGE = "qouteall.imm_ptl.core.compat.mixin.soundphysics.";
+    private static final String LITEMATICA_MIXIN_PACKAGE = "qouteall.imm_ptl.core.compat.mixin.litematica.";
+    private static final String SODIUM_MIXIN_PACKAGE = "qouteall.imm_ptl.core.compat.mixin.sodium.";
     private static final String IRIS_SUPPORTED = ">=1.11.0 <1.12.0";
     private static final String LEVEL_EXTRACTOR = "net/minecraft/client/renderer/extract/LevelExtractor";
+    private static final String LEVEL_RENDERER_DESC = "Lnet/minecraft/client/renderer/LevelRenderer;";
     private static final String LEVEL_EXTRACTOR_EXTRACT_DESC =
         "(Lnet/minecraft/client/DeltaTracker;Lnet/minecraft/client/Camera;F)V";
     private static final String CLIENT_LEVEL_DESC = "Lnet/minecraft/client/multiplayer/ClientLevel;";
+    private static final String SODIUM_WORLD_RENDERER_DESC =
+        "Lnet/caffeinemc/mods/sodium/client/render/SodiumWorldRenderer;";
     private static final String SOUNDPHYSICS_GET_PROXY_DESC =
         "(Lnet/minecraft/client/Minecraft;)Lcom/sonicether/soundphysics/world/ClientLevelProxy;";
     private static final String FWA_ANIMATIONS_DESC = "Lfr/madu59/fwa/Animations;";
@@ -121,6 +126,12 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
         }
         if (mixinClassName.startsWith(SOUNDPHYSICS_MIXIN_PACKAGE)) {
             return shouldApplySoundPhysicsMixin(fabricLoader, targetClassName, mixinClassName);
+        }
+        if (mixinClassName.startsWith(LITEMATICA_MIXIN_PACKAGE)) {
+            return shouldApplyLitematicaMixin(fabricLoader, targetClassName, mixinClassName);
+        }
+        if (mixinClassName.startsWith(SODIUM_MIXIN_PACKAGE)) {
+            return shouldApplySodiumMixin(fabricLoader, targetClassName, mixinClassName);
         }
 
         // optional integrations from the 26.3 fork by Kurokekkon
@@ -254,6 +265,10 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
                         && hasMethod(voxyMixin, "voxy$shutdownRenderer", "()V")
                         && hasMethod(levelRenderer, "render", LEVEL_RENDERER_RENDER_DESC);
                 }
+                case "MixinVoxyClientSessionEvents" -> {
+                    ClassNode node = bytecode.getClassNode(targetClassName);
+                    yield matchesVoxyClientSessionEvents(node);
+                }
                 default -> false;
             };
         }
@@ -265,6 +280,10 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
             LOGGER.warn("Not applying {}: its target members do not match this Voxy version", mixinClassName);
         }
         return ok;
+    }
+
+    static boolean matchesVoxyClientSessionEvents(ClassNode node) {
+        return hasMethod(node, "sessionEnd", "()V");
     }
 
     private static boolean shouldApplyEntityCullingMixin(
@@ -327,7 +346,98 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
     static boolean matchesEuphoriaDimensionShaderRefresh(ClassNode node) {
         return hasMethod(node, "beforePreparePipeline", "()V")
             || hasMethod(node, "onSetLevelReturn", "()V")
-            || hasMethod(node, "processPending", "()V");
+            || hasMethod(node, "processPending", "()V")
+            || hasMethod(node, "applySwap", "(Ljava/lang/String;Z)V");
+    }
+
+    private static boolean shouldApplyLitematicaMixin(
+        FabricLoader fabricLoader, String targetClassName, String mixinClassName
+    ) {
+        if (!fabricLoader.isModLoaded("litematica")) {
+            return false;
+        }
+        String simpleName = mixinClassName.substring(LITEMATICA_MIXIN_PACKAGE.length());
+        boolean ok;
+        try {
+            var bytecode = MixinService.getService().getBytecodeProvider();
+            ok = switch (simpleName) {
+                case "MixinLitematicaLevelRenderer" -> {
+                    ClassNode levelRenderer = bytecode.getClassNode(targetClassName);
+                    ClassNode litematicaRenderer =
+                        bytecode.getClassNode("fi.dy.masa.litematica.render.LitematicaRenderer");
+                    yield matchesLitematicaLevelRenderer(levelRenderer, litematicaRenderer);
+                }
+                case "MixinLitematicaRenderer" -> {
+                    ClassNode litematicaRenderer = bytecode.getClassNode(targetClassName);
+                    yield matchesLitematicaRenderer(litematicaRenderer);
+                }
+                default -> false;
+            };
+        }
+        catch (Throwable e) {
+            LOGGER.warn("Cannot inspect {} for {}", targetClassName, mixinClassName, e);
+            ok = false;
+        }
+        if (!ok) {
+            LOGGER.warn("Not applying {}: its target members do not match this Litematica version", mixinClassName);
+        }
+        return ok;
+    }
+
+    static boolean matchesLitematicaLevelRenderer(ClassNode levelRenderer, ClassNode litematicaRenderer) {
+        return hasMethod(levelRenderer, "close", "()V")
+            && hasMethod(levelRenderer, "endFrame", "()V")
+            && matchesLitematicaRenderer(litematicaRenderer);
+    }
+
+    static boolean matchesLitematicaRenderer(ClassNode litematicaRenderer) {
+        return hasMethod(litematicaRenderer, "onClose", "()V")
+            || hasMethod(litematicaRenderer, "onEndFrame", "()V");
+    }
+
+    private static boolean shouldApplySodiumMixin(
+        FabricLoader fabricLoader, String targetClassName, String mixinClassName
+    ) {
+        if (!fabricLoader.isModLoaded("sodium")) {
+            return false;
+        }
+        String simpleName = mixinClassName.substring(SODIUM_MIXIN_PACKAGE.length());
+        boolean ok;
+        try {
+            var bytecode = MixinService.getService().getBytecodeProvider();
+            ok = switch (simpleName) {
+                case "MixinSodiumWorldRenderer" -> {
+                    ClassNode node = bytecode.getClassNode(targetClassName);
+                    yield matchesSodiumWorldRenderer(node);
+                }
+                case "MixinSodiumLevelExtractor" -> {
+                    ClassNode extractor = bytecode.getClassNode(targetClassName);
+                    ClassNode extension =
+                        bytecode.getClassNode("net.caffeinemc.mods.sodium.client.world.LevelRendererExtension");
+                    yield matchesSodiumLevelExtractor(extractor, extension);
+                }
+                default -> false;
+            };
+        }
+        catch (Throwable e) {
+            LOGGER.warn("Cannot inspect {} for {}", targetClassName, mixinClassName, e);
+            ok = false;
+        }
+        if (!ok) {
+            LOGGER.warn("Not applying {}: its target members do not match this Sodium version", mixinClassName);
+        }
+        return ok;
+    }
+
+    static boolean matchesSodiumWorldRenderer(ClassNode node) {
+        return hasMethod(node, "setLevel", "(" + CLIENT_LEVEL_DESC + ")V")
+            && hasMethod(node, "reload", "()V");
+    }
+
+    static boolean matchesSodiumLevelExtractor(ClassNode extractor, ClassNode extension) {
+        return hasMethod(extractor, "allChanged", "()V")
+            && hasField(extractor, "levelRenderer", LEVEL_RENDERER_DESC)
+            && hasMethod(extension, "sodium$getWorldRenderer", "()" + SODIUM_WORLD_RENDERER_DESC);
     }
 
     private static boolean shouldApplyFwaMixin(

@@ -44,6 +44,16 @@ public class MixinIrisPipelineManager implements IEIrisPipelineManager {
         }
     }
 
+    @Inject(method = "preparePipeline", at = @At("RETURN"), require = 0)
+    private void ip_recordMainPipelinePrepared(
+        NamespacedId dimension,
+        CallbackInfoReturnable<WorldRenderingPipeline> cir
+    ) {
+        if (IrisViewPipelines.current() == null) {
+            IrisViewPipelines.onMainPipelinePrepared(dimension);
+        }
+    }
+
     @Inject(method = "destroyPipeline", at = @At("HEAD"), require = 0)
     private void ip_releaseCameraPipelines(CallbackInfo ci) {
         IrisViewPipelines.onIrisPipelinesDestroyed();

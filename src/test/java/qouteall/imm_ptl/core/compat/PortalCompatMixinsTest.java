@@ -49,12 +49,12 @@ class PortalCompatMixinsTest {
 
         WorldSettingsTracker tracker = new WorldSettingsTracker();
 
-        // Main world render: never skip even when already synced
+        // Main world or portal view render: skip once that exact extractor is synced to complete settings
         tracker.recordSynced(overworldExtractor, packA);
-        assertFalse(tracker.shouldSkipPortalViewAllChanged(false, overworldExtractor, packA));
+        assertTrue(tracker.shouldSkipAllChanged(overworldExtractor, packA));
 
         // Unknown / unsynced extractor: must not skip
-        assertFalse(tracker.shouldSkipPortalViewAllChanged(true, netherExtractor, packA));
+        assertFalse(tracker.shouldSkipAllChanged(netherExtractor, packA));
 
         // Incomplete material maps: must not skip
         WorldSettingsSnapshot incompleteA = new WorldSettingsSnapshot(
@@ -64,34 +64,34 @@ class PortalCompatMixinsTest {
             stateIdsA, null, irisFormat, 0.8f, false, true, false
         );
         tracker.recordSynced(netherExtractor, incompleteA);
-        assertFalse(tracker.shouldSkipPortalViewAllChanged(true, netherExtractor, incompleteA));
+        assertFalse(tracker.shouldSkipAllChanged(netherExtractor, incompleteA));
         tracker.recordSynced(netherExtractor, incompleteB);
-        assertFalse(tracker.shouldSkipPortalViewAllChanged(true, netherExtractor, incompleteB));
+        assertFalse(tracker.shouldSkipAllChanged(netherExtractor, incompleteB));
 
         // Same-dimension portal or synced secondary dimension with identical settings: skip
         tracker.recordSynced(netherExtractor, packA);
-        assertTrue(tracker.shouldSkipPortalViewAllChanged(true, overworldExtractor, packA));
-        assertTrue(tracker.shouldSkipPortalViewAllChanged(true, netherExtractor, packA));
+        assertTrue(tracker.shouldSkipAllChanged(overworldExtractor, packA));
+        assertTrue(tracker.shouldSkipAllChanged(netherExtractor, packA));
 
         // Scenario A: Shaders OFF -> ON or Pack A -> Pack B while looking away from portal.
         // Overworld reloads to Pack B first, updating global WorldRenderingSettings, while Nether
         // is still synced to Vanilla / Pack A: Nether MUST NOT skip allChanged().
         tracker.recordSynced(overworldExtractor, packB);
-        assertTrue(tracker.shouldSkipPortalViewAllChanged(true, overworldExtractor, packB));
-        assertFalse(tracker.shouldSkipPortalViewAllChanged(true, netherExtractor, packB));
+        assertTrue(tracker.shouldSkipAllChanged(overworldExtractor, packB));
+        assertFalse(tracker.shouldSkipAllChanged(netherExtractor, packB));
 
-        // After Nether reloads once for Pack B, subsequent portal views (e.g. after expiry) skip
+        // After Nether reloads once for Pack B, subsequent portal views or crossings skip
         tracker.recordSynced(netherExtractor, packB);
-        assertTrue(tracker.shouldSkipPortalViewAllChanged(true, netherExtractor, packB));
+        assertTrue(tracker.shouldSkipAllChanged(netherExtractor, packB));
 
         // Unload/clear resets tracking for that extractor only
         tracker.clearExtractor(netherExtractor);
-        assertFalse(tracker.shouldSkipPortalViewAllChanged(true, netherExtractor, packB));
-        assertTrue(tracker.shouldSkipPortalViewAllChanged(true, overworldExtractor, packB));
+        assertFalse(tracker.shouldSkipAllChanged(netherExtractor, packB));
+        assertTrue(tracker.shouldSkipAllChanged(overworldExtractor, packB));
 
         // Shaders OFF -> ON transition: Nether created under Vanilla must not skip under Pack A
         tracker.recordSynced(netherExtractor, vanilla);
-        assertFalse(tracker.shouldSkipPortalViewAllChanged(true, netherExtractor, packA));
+        assertFalse(tracker.shouldSkipAllChanged(netherExtractor, packA));
     }
 
     @Test
@@ -107,23 +107,23 @@ class PortalCompatMixinsTest {
         );
         WorldSettingsTracker tracker = new WorldSettingsTracker();
         tracker.recordSynced(extractor, base);
-        assertTrue(tracker.shouldSkipPortalViewAllChanged(true, extractor, base));
+        assertTrue(tracker.shouldSkipAllChanged(extractor, base));
 
         // Every one of the 5 non-material reload-triggering settings must invalidate the skip
-        assertFalse(tracker.shouldSkipPortalViewAllChanged(
-            true, extractor, new WorldSettingsSnapshot(stateIds, typeIds, formatB, 0.8f, false, true, false)
+        assertFalse(tracker.shouldSkipAllChanged(
+            extractor, new WorldSettingsSnapshot(stateIds, typeIds, formatB, 0.8f, false, true, false)
         ));
-        assertFalse(tracker.shouldSkipPortalViewAllChanged(
-            true, extractor, new WorldSettingsSnapshot(stateIds, typeIds, formatA, 0.5f, false, true, false)
+        assertFalse(tracker.shouldSkipAllChanged(
+            extractor, new WorldSettingsSnapshot(stateIds, typeIds, formatA, 0.5f, false, true, false)
         ));
-        assertFalse(tracker.shouldSkipPortalViewAllChanged(
-            true, extractor, new WorldSettingsSnapshot(stateIds, typeIds, formatA, 0.8f, true, true, false)
+        assertFalse(tracker.shouldSkipAllChanged(
+            extractor, new WorldSettingsSnapshot(stateIds, typeIds, formatA, 0.8f, true, true, false)
         ));
-        assertFalse(tracker.shouldSkipPortalViewAllChanged(
-            true, extractor, new WorldSettingsSnapshot(stateIds, typeIds, formatA, 0.8f, false, false, false)
+        assertFalse(tracker.shouldSkipAllChanged(
+            extractor, new WorldSettingsSnapshot(stateIds, typeIds, formatA, 0.8f, false, false, false)
         ));
-        assertFalse(tracker.shouldSkipPortalViewAllChanged(
-            true, extractor, new WorldSettingsSnapshot(stateIds, typeIds, formatA, 0.8f, false, true, true)
+        assertFalse(tracker.shouldSkipAllChanged(
+            extractor, new WorldSettingsSnapshot(stateIds, typeIds, formatA, 0.8f, false, true, true)
         ));
     }
 
@@ -174,7 +174,7 @@ class PortalCompatMixinsTest {
         assertFalse(tracker.needsPreExtractResync(true, overworldExtractor, packA));
 
         // User re-enables Pack A: Nether (still on COMPACT before resync) also MUST NOT skip allChanged()
-        assertFalse(tracker.shouldSkipPortalViewAllChanged(true, netherExtractor, packA));
+        assertFalse(tracker.shouldSkipAllChanged(netherExtractor, packA));
     }
 
     @Test
@@ -191,6 +191,61 @@ class PortalCompatMixinsTest {
             single.methods.add(new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, methodName, "()V", null, null));
             assertTrue(IPCompatMixinPlugin.matchesEuphoriaDimensionShaderRefresh(single), "Expected match for " + methodName);
         }
+
+        ClassNode applySwapOnly = new ClassNode();
+        applySwapOnly.methods.add(new MethodNode(
+            Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC, "applySwap", "(Ljava/lang/String;Z)V", null, null
+        ));
+        assertTrue(IPCompatMixinPlugin.matchesEuphoriaDimensionShaderRefresh(applySwapOnly));
+    }
+
+    @Test
+    void matchesLitematicaAndSodiumBytecodeContracts() {
+        ClassNode emptyLr = new ClassNode();
+        ClassNode emptyLitematica = new ClassNode();
+        assertFalse(IPCompatMixinPlugin.matchesLitematicaRenderer(emptyLitematica));
+        assertFalse(IPCompatMixinPlugin.matchesLitematicaLevelRenderer(emptyLr, emptyLitematica));
+
+        ClassNode litematicaWithClose = new ClassNode();
+        litematicaWithClose.methods.add(new MethodNode(Opcodes.ACC_PUBLIC, "onClose", "()V", null, null));
+        assertTrue(IPCompatMixinPlugin.matchesLitematicaRenderer(litematicaWithClose));
+
+        ClassNode lrOnlyClose = new ClassNode();
+        lrOnlyClose.methods.add(new MethodNode(Opcodes.ACC_PUBLIC, "close", "()V", null, null));
+        assertFalse(IPCompatMixinPlugin.matchesLitematicaLevelRenderer(lrOnlyClose, litematicaWithClose));
+
+        lrOnlyClose.methods.add(new MethodNode(Opcodes.ACC_PUBLIC, "endFrame", "()V", null, null));
+        assertTrue(IPCompatMixinPlugin.matchesLitematicaLevelRenderer(lrOnlyClose, litematicaWithClose));
+
+        ClassNode sodiumWr = new ClassNode();
+        assertFalse(IPCompatMixinPlugin.matchesSodiumWorldRenderer(sodiumWr));
+        sodiumWr.methods.add(new MethodNode(
+            Opcodes.ACC_PUBLIC, "setLevel", "(Lnet/minecraft/client/multiplayer/ClientLevel;)V", null, null
+        ));
+        assertFalse(IPCompatMixinPlugin.matchesSodiumWorldRenderer(sodiumWr));
+        sodiumWr.methods.add(new MethodNode(Opcodes.ACC_PUBLIC, "reload", "()V", null, null));
+        assertTrue(IPCompatMixinPlugin.matchesSodiumWorldRenderer(sodiumWr));
+
+        ClassNode extractor = new ClassNode();
+        ClassNode extension = new ClassNode();
+        assertFalse(IPCompatMixinPlugin.matchesSodiumLevelExtractor(extractor, extension));
+        extractor.methods.add(new MethodNode(Opcodes.ACC_PUBLIC, "allChanged", "()V", null, null));
+        extractor.fields.add(new FieldNode(
+            Opcodes.ACC_PRIVATE | Opcodes.ACC_FINAL,
+            "levelRenderer",
+            "Lnet/minecraft/client/renderer/LevelRenderer;",
+            null,
+            null
+        ));
+        assertFalse(IPCompatMixinPlugin.matchesSodiumLevelExtractor(extractor, extension));
+        extension.methods.add(new MethodNode(
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT,
+            "sodium$getWorldRenderer",
+            "()Lnet/caffeinemc/mods/sodium/client/render/SodiumWorldRenderer;",
+            null,
+            null
+        ));
+        assertTrue(IPCompatMixinPlugin.matchesSodiumLevelExtractor(extractor, extension));
     }
 
     @Test
@@ -341,8 +396,13 @@ class PortalCompatMixinsTest {
         assertTrue(json.contains("\"iris.MixinIrisLevelExtractor\""));
         assertTrue(json.contains("\"euphoria.MixinEuphoriaDimensionShaderRefresh\""));
         assertTrue(json.contains("\"fwa.MixinFancyWorldAnimationsClient\""));
+        assertTrue(json.contains("\"litematica.MixinLitematicaLevelRenderer\""));
+        assertTrue(json.contains("\"litematica.MixinLitematicaRenderer\""));
+        assertTrue(json.contains("\"sodium.MixinSodiumWorldRenderer\""));
+        assertTrue(json.contains("\"sodium.MixinSodiumLevelExtractor\""));
         assertTrue(json.contains("\"soundphysics.MixinSoundPhysicsLevelAccessUtils\""));
         assertTrue(json.contains("\"voxy.MixinVoxyLevelRenderer\""));
+        assertTrue(json.contains("\"voxy.MixinVoxyClientSessionEvents\""));
 
         ClassNode euphoriaMixin = readClassNode(
             "qouteall/imm_ptl/core/compat/mixin/euphoria/MixinEuphoriaDimensionShaderRefresh.class"
@@ -355,6 +415,38 @@ class PortalCompatMixinsTest {
             List.of("com.euphoriapatches.euphoria_patcher.integration.iris.DimensionShaderRefresh"),
             euphoriaTarget.get("targets")
         );
+        assertNotNull(findMethod(euphoriaMixin, "ip_skipEquivalentDimensionSwap"));
+
+        ClassNode litematicaLrMixin = readClassNode(
+            "qouteall/imm_ptl/core/compat/mixin/litematica/MixinLitematicaLevelRenderer.class"
+        );
+        assertNotNull(findMethod(litematicaLrMixin, "ip_guardLitematicaSecondaryClose"));
+        assertNotNull(findMethod(litematicaLrMixin, "ip_guardLitematicaSecondaryEndFrame"));
+
+        ClassNode litematicaRendererMixin = readClassNode(
+            "qouteall/imm_ptl/core/compat/mixin/litematica/MixinLitematicaRenderer.class"
+        );
+        assertNotNull(getAnnotationValues(litematicaRendererMixin.invisibleAnnotations, "Lorg/spongepowered/asm/mixin/Pseudo;"));
+        Map<String, Object> litematicaTarget = getAnnotationValues(
+            litematicaRendererMixin.invisibleAnnotations, "Lorg/spongepowered/asm/mixin/Mixin;"
+        );
+        assertEquals(
+            List.of("fi.dy.masa.litematica.render.LitematicaRenderer"),
+            litematicaTarget.get("targets")
+        );
+        assertNotNull(findMethod(litematicaRendererMixin, "ip_skipOnCloseForSecondaryLevelRenderer"));
+        assertNotNull(findMethod(litematicaRendererMixin, "ip_skipOnEndFrameForSecondaryLevelRenderer"));
+
+        ClassNode sodiumWrMixin = readClassNode(
+            "qouteall/imm_ptl/core/compat/mixin/sodium/MixinSodiumWorldRenderer.class"
+        );
+        assertNotNull(findMethod(sodiumWrMixin, "ip_markFreshSecondaryWorldRenderer"));
+        assertNotNull(findMethod(sodiumWrMixin, "ip_skipRedundantInitialReload"));
+
+        ClassNode sodiumExtractorMixin = readClassNode(
+            "qouteall/imm_ptl/core/compat/mixin/sodium/MixinSodiumLevelExtractor.class"
+        );
+        assertNotNull(findMethod(sodiumExtractorMixin, "ip_clearSkipOnExplicitAllChanged"));
 
         ClassNode fwaMixin = readClassNode(
             "qouteall/imm_ptl/core/compat/mixin/fwa/MixinFancyWorldAnimationsClient.class"
@@ -387,11 +479,50 @@ class PortalCompatMixinsTest {
             "qouteall/imm_ptl/core/compat/mixin/voxy/MixinVoxyLevelRenderer.class"
         );
         assertNotNull(findMethod(voxyMixin, "ip_preventShutdownDuringPortalView"));
+        assertNotNull(findMethod(voxyMixin, "ip_afterShutdownVoxyRenderer"));
+        assertNotNull(findMethod(voxyMixin, "ip_afterCreateVoxyRenderer"));
+
+        ClassNode voxySessionMixin = readClassNode(
+            "qouteall/imm_ptl/core/compat/mixin/voxy/MixinVoxyClientSessionEvents.class"
+        );
+        assertNotNull(getAnnotationValues(voxySessionMixin.invisibleAnnotations, "Lorg/spongepowered/asm/mixin/Pseudo;"));
+        Map<String, Object> voxySessionTarget = getAnnotationValues(
+            voxySessionMixin.invisibleAnnotations, "Lorg/spongepowered/asm/mixin/Mixin;"
+        );
+        assertEquals(
+            List.of("me.cortex.voxy.client.ClientSessionEvents"),
+            voxySessionTarget.get("targets")
+        );
+        assertNotNull(findMethod(voxySessionMixin, "ip_shutdownWarmVoxyRenderersBeforeSessionEnd"));
+
+        ClassNode emptyVoxySession = new ClassNode();
+        assertFalse(IPCompatMixinPlugin.matchesVoxyClientSessionEvents(emptyVoxySession));
+        emptyVoxySession.methods.add(new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "sessionEnd", "()V", null, null));
+        assertTrue(IPCompatMixinPlugin.matchesVoxyClientSessionEvents(emptyVoxySession));
+
+        // Verify MixinMinecraft injects on the 2-arg updateLevelInEngines(ClientLevel, boolean) overload
+        // so Minecraft.disconnect(Screen, boolean, boolean) triggers ClientWorldLoader.cleanUp() too.
+        ClassNode mcMixin = readClassNode("qouteall/imm_ptl/core/mixin/client/MixinMinecraft.class");
+        MethodNode onSetWorld = findMethod(mcMixin, "onSetWorld");
+        assertNotNull(onSetWorld, "MixinMinecraft.onSetWorld missing");
+        Map<String, Object> onSetWorldInject = getAnnotationValues(
+            onSetWorld.visibleAnnotations, "Lorg/spongepowered/asm/mixin/injection/Inject;"
+        );
+        assertNotNull(onSetWorldInject, "@Inject missing on MixinMinecraft.onSetWorld");
+        assertEquals(
+            List.of("Lnet/minecraft/client/Minecraft;updateLevelInEngines(Lnet/minecraft/client/multiplayer/ClientLevel;Z)V"),
+            onSetWorldInject.get("method")
+        );
 
         ClassNode irisPipelineMixin = readClassNode(
             "qouteall/imm_ptl/core/compat/mixin/iris/MixinIrisRenderingPipeline.class"
         );
-        assertNotNull(findMethod(irisPipelineMixin, "ip_skipRedundantAllChangedInPortalView"));
+        assertNotNull(findMethod(irisPipelineMixin, "ip_skipRedundantAllChanged"));
+
+        ClassNode irisPipelineManagerMixin = readClassNode(
+            "qouteall/imm_ptl/core/compat/mixin/iris/MixinIrisPipelineManager.class"
+        );
+        assertNotNull(findMethod(irisPipelineManagerMixin, "ip_recordMainPipelinePrepared"));
 
         ClassNode irisExtractorMixin = readClassNode(
             "qouteall/imm_ptl/core/compat/mixin/iris/MixinIrisLevelExtractor.class"

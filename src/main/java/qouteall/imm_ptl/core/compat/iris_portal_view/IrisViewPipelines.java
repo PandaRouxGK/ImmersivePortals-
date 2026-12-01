@@ -26,6 +26,7 @@ import org.joml.Vector3d;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface;
+import qouteall.imm_ptl.core.render.portalview.PortalViewIrisPolicy;
 
 import java.util.LinkedHashMap;
 import java.util.UUID;
@@ -40,20 +41,20 @@ import java.util.UUID;
  * hook calls {@code PipelineManager.preparePipeline}, which {@code MixinIrisPipelineManager} answers with it); the
  * pipelines are never put into Iris' per-dimension map and never advance Iris' global frame counters.
  * <p>
- * At most {@link #MAX_PIPELINES} pipelines, least recently used evicted. Released on expiry (unused frames), on
- * Iris' destroyPipeline (shader reload, pack change, dimension change; hook in MixinIrisPipelineManager) and on
- * client cleanup (world change / disconnect, via PortalViewRenderer.cleanUp).
+ * At most {@link #MAX_PIPELINES} pipelines, least recently used evicted. Released after {@link #IDLE_EXPIRY_NANOS}
+ * of idle time, on Iris' destroyPipeline (shader reload, pack change, dimension change; hook in
+ * MixinIrisPipelineManager) and on client cleanup (world change / disconnect, via PortalViewRenderer.cleanUp).
  */
 public final class IrisViewPipelines {
     private static final Logger LOGGER = LoggerFactory.getLogger(IrisViewPipelines.class);
 
-    public static final int MAX_PIPELINES = 2;
-    private static final long EXPIRY_FRAMES = 200;
+    public static final int MAX_PIPELINES = PortalViewIrisPolicy.MAX_CACHED_PIPELINES;
+    public static final long IDLE_EXPIRY_NANOS = PortalViewIrisPolicy.IDLE_EXPIRY_NANOS;
 
     private static final class Entry {
         final NamespacedId dimension;
         final IrisRenderingPipeline pipeline;
-        long lastUsedFrame;
+        long lastUsedNanos;
 
         Entry(NamespacedId dimension, IrisRenderingPipeline pipeline) {
             this.dimension = dimension;
@@ -61,11 +62,11 @@ public final class IrisViewPipelines {
         }
     }
 
-    private static final LinkedHashMap<UUID, Entry> VIEWS = new LinkedHashMap<>(4, .75f, true);
+    private static final LinkedHashMap<UUID, Entry> VIEWS = new LinkedHashMap<>(8, .75f, true);
     private static final IrisInterface.WorldSettingsTracker SETTINGS_TRACKER =
         new IrisInterface.WorldSettingsTracker();
     private static @Nullable IrisRenderingPipeline active;
-    private static long frame = 0;
+    private static @Nullable NamespacedId lastMainPreparedDimension;
     private static int generation = 0;
 
     private IrisViewPipelines() {}
@@ -106,10 +107,36 @@ public final class IrisViewPipelines {
         SETTINGS_TRACKER.clearExtractor(extractor);
     }
 
-    public static boolean shouldSkipPortalViewAllChanged(@Nullable LevelExtractor extractor) {
-        return SETTINGS_TRACKER.shouldSkipPortalViewAllChanged(
-            active != null, extractor, captureWorldSettings()
-        );
+    public static boolean shouldSkipBeginLevelRenderingAllChanged(@Nullable LevelExtractor extractor) {
+        boolean skip = SETTINGS_TRACKER.shouldSkipAllChanged(extractor, captureWorldSettings());
+        if (skip && active == null) {
+            WorldRenderingSettings.INSTANCE.clearReloadRequired();
+        }
+        return skip;
+    }
+
+    public static void onMainPipelinePrepared(@Nullable NamespacedId dimension) {
+        if (active == null && dimension != null) {
+            lastMainPreparedDimension = dimension;
+        }
+    }
+
+    public static boolean isMainPipelineReadyForCurrentDimension() {
+        if (getUnsupportedReason() != null) {
+            return true;
+        }
+        NamespacedId current = Iris.getCurrentDimension();
+        return current != null
+            && current.equals(lastMainPreparedDimension)
+            && Iris.getPipelineManager().getPipelineNullable() != null;
+    }
+
+    public static boolean hasPipeline(@Nullable UUID id) {
+        return id != null && VIEWS.containsKey(id);
+    }
+
+    public static boolean isIdleExpired(long lastUsedNanos, long nowNanos, long timeoutNanos) {
+        return PortalViewIrisPolicy.isIdleExpired(lastUsedNanos, nowNanos, timeoutNanos);
     }
 
     public static void syncExtractorBeforeExtract(@Nullable LevelExtractor extractor) {
@@ -145,14 +172,14 @@ public final class IrisViewPipelines {
     }
 
     public static void onFrameStart(long currentFrame) {
-        frame = currentFrame;
         if (active != null || VIEWS.isEmpty()) {
             return;
         }
+        long nowNanos = System.nanoTime();
         UUID[] ids = VIEWS.keySet().toArray(UUID[]::new);
         for (UUID id : ids) {
             Entry entry = VIEWS.get(id);
-            if (entry != null && currentFrame - entry.lastUsedFrame > EXPIRY_FRAMES) {
+            if (entry != null && isIdleExpired(entry.lastUsedNanos, nowNanos, IDLE_EXPIRY_NANOS)) {
                 releaseQuietly(id);
             }
         }
@@ -201,7 +228,7 @@ public final class IrisViewPipelines {
                 entry = new Entry(dimension, pipeline);
                 VIEWS.put(id, entry);
             }
-            entry.lastUsedFrame = frame;
+            entry.lastUsedNanos = System.nanoTime();
             active = entry.pipeline;
             access.ip_setCurrentPipeline(active);
         }
@@ -253,7 +280,9 @@ public final class IrisViewPipelines {
     /** Called (via mixin) at the start of Iris' PipelineManager.destroyPipeline. */
     public static void onIrisPipelinesDestroyed() {
         generation++;
+        lastMainPreparedDimension = null;
         clear();
+        qouteall.imm_ptl.core.compat.voxy_compatibility.VoxyCompat.onIrisPipelinesDestroyed();
     }
 
     /**

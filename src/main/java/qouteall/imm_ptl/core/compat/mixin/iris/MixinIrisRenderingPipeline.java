@@ -9,15 +9,15 @@ import org.spongepowered.asm.mixin.injection.At;
 import qouteall.imm_ptl.core.compat.iris_portal_view.IrisViewPipelines;
 
 /**
- * Prevents newly created portal-view {@link IrisRenderingPipeline} instances from triggering a redundant
- * {@link LevelExtractor#allChanged()} on their first {@code beginLevelRendering()} when that exact
- * {@link LevelExtractor} was already initialized or reloaded with identical {@code WorldRenderingSettings}.
+ * Prevents newly created {@link IrisRenderingPipeline} instances (both portal-view pipelines and main-world
+ * per-dimension pipelines after crossing a portal) from triggering a redundant {@link LevelExtractor#allChanged()}
+ * on their first {@code beginLevelRendering()} when that exact {@link LevelExtractor} was already initialized
+ * or reloaded with identical {@code WorldRenderingSettings}.
  * <p>
- * Unlike checking only global material-map references, per-{@link LevelExtractor} tracking ensures a
- * secondary portal dimension still reloads once after enabling shaders, switching packs, or changing
- * AO/directional-shading/vertex-format settings while avoiding redundant Sodium worker restarts and Voxy
- * teardowns on normal portal view creation or 200-frame pipeline expiry. Optional, see
- * {@code IPCompatMixinPlugin}.
+ * Per-{@link LevelExtractor} tracking ensures any dimension still reloads once after enabling shaders,
+ * switching packs, or changing AO/directional-shading/vertex-format/material-map settings while avoiding
+ * redundant Sodium worker restarts, chunk reload flashes, and Voxy teardowns on portal crossings or portal
+ * view creation. Optional, see {@code IPCompatMixinPlugin}.
  */
 @Mixin(value = IrisRenderingPipeline.class, remap = false)
 public class MixinIrisRenderingPipeline {
@@ -29,11 +29,11 @@ public class MixinIrisRenderingPipeline {
             target = "Lnet/minecraft/client/renderer/extract/LevelExtractor;allChanged()V"
         )
     )
-    private void ip_skipRedundantAllChangedInPortalView(
+    private void ip_skipRedundantAllChanged(
         LevelExtractor instance,
         Operation<Void> original
     ) {
-        if (IrisViewPipelines.shouldSkipPortalViewAllChanged(instance)) {
+        if (IrisViewPipelines.shouldSkipBeginLevelRenderingAllChanged(instance)) {
             return;
         }
         original.call(instance);

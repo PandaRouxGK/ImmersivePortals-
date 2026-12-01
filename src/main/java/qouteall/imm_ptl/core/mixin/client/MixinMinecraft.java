@@ -144,11 +144,14 @@ public abstract class MixinMinecraft implements IEMinecraftClient {
         ClientPerformanceMonitor.updateEverySecond(fps);
     }
     
+    // 26.2: setLevel() and clearClientLevel() delegate to updateLevelInEngines(level, true), while
+    // disconnect(Screen, boolean, boolean) calls the 2-arg overload directly. Injecting here ensures
+    // disconnecting to TitleScreen also cleans up secondary ClientLevels, LevelRenderers, and warm Voxy renderers.
     @Inject(
-        method = "Lnet/minecraft/client/Minecraft;updateLevelInEngines(Lnet/minecraft/client/multiplayer/ClientLevel;)V",
+        method = "Lnet/minecraft/client/Minecraft;updateLevelInEngines(Lnet/minecraft/client/multiplayer/ClientLevel;Z)V",
         at = @At("HEAD")
     )
-    private void onSetWorld(ClientLevel clientLevel, CallbackInfo ci) {
+    private void onSetWorld(ClientLevel clientLevel, boolean stopSound, CallbackInfo ci) {
         if (ClientWorldLoader.getIsInitialized()) {
             LOGGER.info("Client cleanup");
             IPCGlobal.CLIENT_CLEANUP_EVENT.invoker().run();
