@@ -1,4 +1,4 @@
-# Immersive Portals — TIGXR Labs Edition
+# Immersive Portals Continued
 
 > **This is the most up-to-date, actively maintained fork of Immersive Portals**, rebuilt for modern Minecraft (**26.2+**) and the Blaze3D rendering pipeline by **TIGXR Labs**.
 
