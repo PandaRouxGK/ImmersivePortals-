@@ -38,6 +38,11 @@ See through portals, walk across dimensions with zero loading screens, and build
 
 The packaged mod JAR will be output to `build/libs/`.
 
+> ### ❤️ Thank You to the Original Creator
+>
+> **[Immersive Portals](https://modrinth.com/mod/immersiveportals)** by **[qouteall](https://modrinth.com/user/qouteall)** is easily one of the most groundbreaking Minecraft mods ever created.  
+> Huge thank you to **qouteall** and the **iPortalTeam** for open-sourcing this incredible project under Apache-2.0 and making continued ports like this possible. 🙏
+
 ## Credits & License
 
 Licensed under the **Apache License 2.0** (see [LICENSE](LICENSE)).  
