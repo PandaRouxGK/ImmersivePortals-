@@ -1,6 +1,6 @@
-# Immersive Portals — TIGXR Labs Edition
+# Immersive Portals Continued
 
-> **This is the most up-to-date, actively maintained fork of Immersive Portals**, rebuilt for modern Minecraft (**26.2+**) and the Blaze3D rendering pipeline by **TIGXR Labs**.
+> **The most up-to-date, actively maintained fork of Immersive Portals**, updated and stabilized for modern Minecraft (**26.2** & **26.3**) with Fabric, Blaze3D/RenderPearl, Sodium, and Iris support.
 
 See through portals, walk across dimensions with zero loading screens, and build non-Euclidean spaces — with full support for modern Fabric, Sodium, and Iris shaders.
 
@@ -10,27 +10,27 @@ See through portals, walk across dimensions with zero loading screens, and build
 
 ## Links
 
+- **Download on Modrinth:** https://modrinth.com/mod/ipc
 - **GitHub:** https://github.com/TIGXR/ImmersivePortals-
-- **Wiki:** https://labs.tigxr.com/ImmersivePortals
 - **Discord (Support, Releases & Bug Reports):** https://discord.gg/yeWGuBqxcw
-- **Patreon (Support TIGXR Labs):** https://www.patreon.com/c/TIGXRLabs
-- **Website:** https://tigxr.com
+- **Wiki:** Coming soon (meanwhile, see the [original Immersive Portals Wiki](https://qouteall.fun/immptl/wiki/))
+- **Patreon:** https://www.patreon.com/c/TIGXRLabs
 
 > Additional Minecraft versions and mod loaders will be supported if there is enough demand.
 
-## What's New in the TIGXR Labs 26.2 Port
+## What's New in 26.2 & 26.3
 
-- **Blaze3D Portal Renderer:** Rebuilt from the ground up for Minecraft 26.2's Reverse-Z projection and Blaze3D framebuffer pipeline, with oblique near-plane clipping and nested portal/mirror rendering.
+- **Blaze3D & RenderPearl Portal Renderer:** Rebuilt for Minecraft 26.2's Blaze3D pipeline and updated for Minecraft 26.3's RenderPearl API (OpenGL & Vulkan), with Reverse-Z projection, oblique near-plane clipping, dynamic ring-buffer growth, and nested portal/mirror rendering.
 - **Modern Shader & Mod Compatibility:** First-class compatibility with **Sodium 0.9.x**, **Iris 1.11.x** (pooled per-dimension shader pipelines & shaderpack support), **Voxy**, **Euphoria Patcher**, **EntityCulling**, **Litematica**, **Fancy World Animations**, and **Sound Physics Remastered**.
 - **Embedded DimLib:** Ships with DimLib bundled directly — no external MidnightLib dependency required.
-- **All Core Features Intact:** See-through Nether & End portals, mirrors, seamless teleportation, cross-portal block/entity interaction, Portal Wand, Dimension Stack, World Wrapping, Isometric View, and custom `/portal` commands.
+- **All Core Features Intact:** See-through Nether & End portals, mirrors, seamless teleportation, cross-portal block/entity interaction, Portal Wand, Dimension Stack, World Wrapping, Reverse-Z Isometric View, and custom `/portal` commands.
 - **Clean, Modern UX:** Legacy warnings, broken popups, and outdated 1.19–1.21 stubs removed.
 
 ## Requirements
 
-- **Minecraft:** 26.2
-- **Mod Loader:** Fabric Loader (`>= 0.18.0`)
-- **Dependencies:** Fabric API (`26.2`)
+- **Minecraft:** `26.2` / `26.3`
+- **Mod Loader:** Fabric Loader (`>= 0.20.1`)
+- **Dependencies:** Fabric API
 - **Java:** 25
 
 ## Building from Source
@@ -43,7 +43,5 @@ The packaged mod JAR will be output to `build/libs/`.
 
 ## Credits & License
 
-Maintained and modernized by **TIGXR Labs**.
-
 Licensed under the **Apache License 2.0** (see [LICENSE](LICENSE)).  
-Original mod by **qouteall** & **iPortalTeam**, with prior 26.x porting work by **Dynamotivation**, **CaseBacon**, and **Kurokekkon**.
+Original mod by **qouteall** & **iPortalTeam**, prior 26.x porting by **Dynamotivation**, **CaseBacon**, and **Kurokekkon**, maintained by **TIGXR Labs**.
