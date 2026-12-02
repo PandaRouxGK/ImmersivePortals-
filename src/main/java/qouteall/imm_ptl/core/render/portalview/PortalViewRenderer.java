@@ -1316,21 +1316,43 @@ public class PortalViewRenderer {
         float partialTick = deltaTracker.getGameTimeDeltaPartialTick(false);
         float cameraEntityPartialTicks = camera.getCameraEntityPartialTicks(deltaTracker);
 
-        // fill the camera state
+        // Fill both the shared levelRenderState.cameraRenderState (read synchronously during render by
+        // submitFeatures / prepareChunkRenders / addCloudsPass) and a dedicated unshared snapshot passed
+        // to destRenderer.render(...). Vanilla's SectionOcclusionGraph.scheduleFullUpdate(CameraRenderState)
+        // reads cameraState.blockPos/pos/smartCull asynchronously on Util.backgroundExecutor(), so passing
+        // the shared singleton (or Camera's MutableBlockPos reference) would be overwritten by the next
+        // portal view or main GameRenderer.extract() before the background occlusion walk executes.
+        net.minecraft.core.BlockPos immutableBlockPos = net.minecraft.core.BlockPos.containing(cameraPos);
+        boolean smartCull = PortalRendering.shouldEnableSodiumCaveCulling();
+        net.minecraft.world.level.material.FogType fluidInCamera = camera.getFluidInCamera();
+        FogRenderer fogRenderer = ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_getFogRenderer();
+        net.minecraft.client.renderer.fog.FogData fogData = fogRenderer.setupFog(
+            camera, client.options.getEffectiveRenderDistance(), deltaTracker, 0.0f, destWorld
+        );
+
         CameraRenderState cameraState = gameRenderer.gameRenderState().levelRenderState.cameraRenderState;
         camera.extractRenderState(cameraState, cameraEntityPartialTicks);
         // cave/occlusion culling assumes the camera is in open space. The virtual camera of a portal can be
         // inside terrain relative to the destination, which culls the terrain wrongly (sky visible through ground)
-        cameraState.smartCull = PortalRendering.shouldEnableSodiumCaveCulling();
+        cameraState.smartCull = smartCull;
         cameraState.pos = cameraPos;
+        cameraState.blockPos = immutableBlockPos;
         cameraState.viewRotationMatrix.set(viewMatrix);
         cameraState.projectionMatrix.set(projectionMatrix);
         cameraState.cullFrustum.set(frustum);
-        cameraState.fogType = camera.getFluidInCamera();
-        FogRenderer fogRenderer = ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_getFogRenderer();
-        cameraState.fogData = fogRenderer.setupFog(
-            camera, client.options.getEffectiveRenderDistance(), deltaTracker, 0.0f, destWorld
-        );
+        cameraState.fogType = fluidInCamera;
+        cameraState.fogData = fogData;
+
+        CameraRenderState viewCameraState = new CameraRenderState();
+        camera.extractRenderState(viewCameraState, cameraEntityPartialTicks);
+        viewCameraState.smartCull = smartCull;
+        viewCameraState.pos = cameraPos;
+        viewCameraState.blockPos = immutableBlockPos;
+        viewCameraState.viewRotationMatrix.set(viewMatrix);
+        viewCameraState.projectionMatrix.set(projectionMatrix);
+        viewCameraState.cullFrustum.set(frustum);
+        viewCameraState.fogType = fluidInCamera;
+        viewCameraState.fogData = fogData;
 
         lastFogColor = cameraState.fogData.color.toString();
         // the lightmap of the destination dimension: one Lightmap object per dimension, rendered once per frame
@@ -1348,7 +1370,13 @@ public class PortalViewRenderer {
         activeLightmap = destLightmap.getTextureView();
         qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.invoker
             .syncExtractorBeforeExtract(destExtractor);
+        qouteall.imm_ptl.core.ducks.IELevelExtractorPortal extractorAccess =
+            (qouteall.imm_ptl.core.ducks.IELevelExtractorPortal) destExtractor;
+        extractorAccess.ip_invalidateFrustumCache();
         destExtractor.extract(deltaTracker, camera, partialTick);
+
+        // Portal views must not consume/fire the player's spawn-chunk loading callback
+        gameRenderer.gameRenderState().levelRenderState.playerCompiledSectionCallback = null;
 
         // the extraction may have updated the camera state
         cameraState = gameRenderer.gameRenderState().levelRenderState.cameraRenderState;
@@ -1413,11 +1441,12 @@ public class PortalViewRenderer {
             }
             destRenderer.render(
                 ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_getResourcePool(),
-                deltaTracker, false, cameraState, cameraState.viewRotationMatrix,
-                terrainFog, cameraState.fogData.color, true
+                deltaTracker, false, viewCameraState, viewCameraState.viewRotationMatrix,
+                terrainFog, viewCameraState.fogData.color, true
             );
         }
         finally {
+            extractorAccess.ip_invalidateFrustumCache();
             if (irisView) {
                 try {
                     iris.setShaderClipping(null);

@@ -17,13 +17,21 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import qouteall.imm_ptl.core.render.CrossPortalEntityRenderer;
 
 @Mixin(LevelExtractor.class)
-public class MixinLevelExtractor_CrossPortal {
+public class MixinLevelExtractor_CrossPortal implements qouteall.imm_ptl.core.ducks.IELevelExtractorPortal {
     @Shadow
     private @Nullable ClientLevel level;
 
     @Shadow
     @Final
     private LevelRenderer levelRenderer;
+
+    @Shadow
+    private double prevCamRotX;
+
+    @Override
+    public void ip_invalidateFrustumCache() {
+        this.prevCamRotX = Double.MIN_VALUE;
+    }
 
     // every view (main view, portal views, nested views) extracts its level's entities here: add the projections of
     // entities that are partly through a portal leading into this level
