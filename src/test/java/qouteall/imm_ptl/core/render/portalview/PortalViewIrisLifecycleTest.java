@@ -62,4 +62,15 @@ class PortalViewIrisLifecycleTest {
         assertFalse(PortalViewIrisPolicy.shouldDeferFirstIrisCompile(false, false, false, 0));
         assertFalse(PortalViewIrisPolicy.shouldDeferFirstIrisCompile(false, false, true, 0));
     }
+
+    @Test
+    void releasesOrphanedIrisTargetsWhenPipelineGenerationChanges() {
+        // Initial observation (-1): do not treat as a generation change
+        assertFalse(PortalViewIrisPolicy.shouldReleaseTargetsForGenerationChange(-1, 0));
+        assertFalse(PortalViewIrisPolicy.shouldReleaseTargetsForGenerationChange(-1, 5));
+        // Same generation: keep cached targets
+        assertFalse(PortalViewIrisPolicy.shouldReleaseTargetsForGenerationChange(4, 4));
+        // Generation incremented (End swap, shader reload, pack switch): release orphaned targets immediately
+        assertTrue(PortalViewIrisPolicy.shouldReleaseTargetsForGenerationChange(4, 5));
+    }
 }

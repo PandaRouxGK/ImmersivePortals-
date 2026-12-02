@@ -250,6 +250,8 @@ public class ClientWorldLoader {
         LevelRenderer worldRenderer = WORLD_RENDERER_MAP.get(dimension);
         disposeWorldRenderer(worldRenderer);
         WORLD_RENDERER_MAP.remove(dimension);
+        WORLD_EXTRACTOR_MAP.remove(dimension);
+        PARTICLE_ENGINE_MAP.remove(dimension);
         
         Validate.isTrue(CLIENT.levelRenderer != worldRenderer);
         

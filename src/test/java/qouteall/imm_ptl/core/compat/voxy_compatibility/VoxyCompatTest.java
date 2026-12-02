@@ -145,4 +145,31 @@ class VoxyCompatTest {
         // Ready and not yet attempted: create once!
         assertTrue(VoxyCompat.shouldCreateForActiveRenderer(false, true, true, false));
     }
+
+    @ParameterizedTest
+    @CsvSource({
+        // renderingViews, portalRendering, worldSwitched, shadersActive, mainPipelineReady -> expectedAllowed
+        "false, false, false, true,  true,  true",
+        "false, false, false, true,  false, false",
+        "false, false, false, false, false, true",
+        "false, false, false, false, true,  true",
+        "true,  false, false, true,  true,  false",
+        "false, true,  false, true,  true,  false",
+        "false, false, true,  true,  true,  false"
+    })
+    void blocksCreateRendererWhenShadersActiveAndMainPipelineNotReadyForCurrentDimension(
+        boolean renderingViews,
+        boolean portalRendering,
+        boolean worldSwitched,
+        boolean shadersActive,
+        boolean mainPipelineReady,
+        boolean expectedAllowed
+    ) {
+        assertEquals(
+            expectedAllowed,
+            VoxyCompat.shouldAllowCreateForState(
+                renderingViews, portalRendering, worldSwitched, shadersActive, mainPipelineReady
+            )
+        );
+    }
 }

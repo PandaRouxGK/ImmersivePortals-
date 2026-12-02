@@ -382,6 +382,16 @@ class PortalCompatMixinsTest {
         Integer order = (Integer) injectAnn.get("order");
         assertNotNull(order, "Explicit @Inject order must be set");
         assertTrue(order < 1000, "ip_cameraPipeline @Inject order must be < 1000, got " + order);
+
+        MethodNode skipPrepareAllChanged = findMethod(node, "ip_skipRedundantPreparePipelineAllChanged");
+        assertNotNull(skipPrepareAllChanged, "ip_skipRedundantPreparePipelineAllChanged method missing");
+        Map<String, Object> wrapAnn = getAnnotationValues(
+            skipPrepareAllChanged.visibleAnnotations,
+            "Lcom/llamalad7/mixinextras/injector/wrapoperation/WrapOperation;"
+        );
+        assertNotNull(wrapAnn, "@WrapOperation annotation missing on ip_skipRedundantPreparePipelineAllChanged");
+        assertEquals(List.of("preparePipeline"), wrapAnn.get("method"));
+        assertEquals(0, wrapAnn.get("require"));
     }
 
     @Test

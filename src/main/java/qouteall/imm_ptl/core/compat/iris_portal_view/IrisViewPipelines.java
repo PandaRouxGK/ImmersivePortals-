@@ -28,7 +28,10 @@ import org.slf4j.LoggerFactory;
 import qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface;
 import qouteall.imm_ptl.core.render.portalview.PortalViewIrisPolicy;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -115,6 +118,10 @@ public final class IrisViewPipelines {
         return skip;
     }
 
+    public static boolean shouldSkipPreparePipelineAllChanged(@Nullable LevelExtractor extractor) {
+        return SETTINGS_TRACKER.shouldSkipAllChanged(extractor, captureWorldSettings());
+    }
+
     public static void onMainPipelinePrepared(@Nullable NamespacedId dimension) {
         if (active == null && dimension != null) {
             lastMainPreparedDimension = dimension;
@@ -176,10 +183,18 @@ public final class IrisViewPipelines {
             return;
         }
         long nowNanos = System.nanoTime();
-        UUID[] ids = VIEWS.keySet().toArray(UUID[]::new);
-        for (UUID id : ids) {
-            Entry entry = VIEWS.get(id);
+        List<UUID> expired = null;
+        for (Map.Entry<UUID, Entry> e : VIEWS.entrySet()) {
+            Entry entry = e.getValue();
             if (entry != null && isIdleExpired(entry.lastUsedNanos, nowNanos, IDLE_EXPIRY_NANOS)) {
+                if (expired == null) {
+                    expired = new ArrayList<>();
+                }
+                expired.add(e.getKey());
+            }
+        }
+        if (expired != null) {
+            for (UUID id : expired) {
                 releaseQuietly(id);
             }
         }
@@ -244,9 +259,13 @@ public final class IrisViewPipelines {
     }
 
     public static void release(UUID id) {
-        if (active != null && VIEWS.get(id) != null && VIEWS.get(id).pipeline == active) {
-            LOGGER.error("Not releasing the Iris camera pipeline of {} while it renders", id);
-            return;
+        if (active != null) {
+            for (Map.Entry<UUID, Entry> e : VIEWS.entrySet()) {
+                if (e.getKey().equals(id) && e.getValue().pipeline == active) {
+                    LOGGER.error("Not releasing the Iris camera pipeline of {} while it renders", id);
+                    return;
+                }
+            }
         }
         Entry removed = VIEWS.remove(id);
         if (removed != null) {

@@ -158,4 +158,21 @@ class EuphoriaPatcherCompatTest {
         assertEquals(Set.of("END"), zipUsage.referencedDimensionTokens);
         assertTrue(zipUsage.usesDimensionInProperties);
     }
+
+    @Test
+    void scansNonUtf8FilesAndIncShaderIncludesWithoutSkipping(@TempDir Path tempDir) throws IOException {
+        Path pack = tempDir.resolve("Latin1Pack");
+        Path shadersDir = pack.resolve("shaders");
+        Files.createDirectories(shadersDir.resolve("lib"));
+
+        // Include invalid UTF-8 bytes (e.g. Latin-1 copyright/umlaut bytes 0xA9, 0xFC) in the same file as a define
+        byte[] latin1WithDefine = "// \u00A9 \u00FC comment\n#ifdef CURRENT_EUPHORIA_PATCHES_DIMENSION_NETHER\n#endif\n"
+            .getBytes(StandardCharsets.ISO_8859_1);
+        Files.write(shadersDir.resolve("lib").resolve("custom.inc"), latin1WithDefine);
+
+        DimensionDefineUsage usage = EuphoriaPatcherCompat.scanShaderpackDimensionDefines(pack);
+        assertNotNull(usage);
+        assertEquals(Set.of("NETHER"), usage.referencedDimensionTokens);
+        assertFalse(EuphoriaPatcherCompat.haveEquivalentDimensionDefines("overworld", "nether", usage));
+    }
 }

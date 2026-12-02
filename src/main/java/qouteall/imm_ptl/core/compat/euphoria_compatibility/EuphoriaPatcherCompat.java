@@ -185,7 +185,7 @@ public final class EuphoriaPatcherCompat {
                         .filter(p -> isShaderTextFile(p.getFileName().toString()))
                         .forEach(file -> {
                             try {
-                                String content = Files.readString(file, StandardCharsets.UTF_8);
+                                String content = Files.readString(file, StandardCharsets.ISO_8859_1);
                                 collectDefinesFromText(content, tokens, usesInProperties);
                             }
                             catch (IOException ignored) {
@@ -207,7 +207,7 @@ public final class EuphoriaPatcherCompat {
                             continue;
                         }
                         try (InputStream in = zip.getInputStream(entry)) {
-                            String content = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                            String content = new String(in.readAllBytes(), StandardCharsets.ISO_8859_1);
                             collectDefinesFromText(content, tokens, usesInProperties);
                         }
                         catch (IOException ignored) {
@@ -244,6 +244,7 @@ public final class EuphoriaPatcherCompat {
         String lower = name.toLowerCase(Locale.ROOT);
         return lower.endsWith(".properties")
             || lower.endsWith(".glsl")
+            || lower.endsWith(".inc")
             || lower.endsWith(".vsh")
             || lower.endsWith(".fsh")
             || lower.endsWith(".gsh")
@@ -278,9 +279,14 @@ public final class EuphoriaPatcherCompat {
         try {
             long stamp = Files.getLastModifiedTime(packPath).toMillis();
             if (Files.isDirectory(packPath)) {
-                Path props = packPath.resolve("shaders").resolve("shaders.properties");
+                Path shadersDir = packPath.resolve("shaders");
+                Path props = shadersDir.resolve("shaders.properties");
                 if (Files.isRegularFile(props)) {
                     stamp ^= Files.getLastModifiedTime(props).toMillis() * 31L;
+                }
+                Path moddedDims = shadersDir.resolve("lib").resolve("moddedDimensions.glsl");
+                if (Files.isRegularFile(moddedDims)) {
+                    stamp ^= Files.getLastModifiedTime(moddedDims).toMillis() * 131L;
                 }
             }
             return stamp;

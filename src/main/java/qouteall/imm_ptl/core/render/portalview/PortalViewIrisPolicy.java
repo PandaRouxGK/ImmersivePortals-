@@ -19,6 +19,16 @@ public final class PortalViewIrisPolicy {
     }
 
     /**
+     * Whether persistent portal-view Iris {@code TextureTarget}s should be released because Iris
+     * destroyed its pipelines since the last frame (e.g. shader reload, pack change, or Euphoria
+     * dimension swap). Prevents full-resolution offscreen targets from staying orphaned in VRAM
+     * for {@link #IDLE_EXPIRY_NANOS} after their backing camera pipelines were already destroyed.
+     */
+    public static boolean shouldReleaseTargetsForGenerationChange(int lastSeenGeneration, int currentGeneration) {
+        return lastSeenGeneration >= 0 && currentGeneration != lastSeenGeneration;
+    }
+
+    /**
      * Decides whether to render the opaque loading placeholder for a warmup frame instead of
      * synchronously compiling a brand-new Iris camera pipeline on the very first frame a portal
      * appears (or stacking multiple first-time compilations in one frame).

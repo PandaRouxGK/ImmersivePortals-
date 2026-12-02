@@ -68,6 +68,9 @@ public final class VoxyCompat {
     private static @Nullable Method voxyShutdownRendererMethod = null;
     private static @Nullable Method voxyCreateRendererMethod = null;
 
+    private static boolean voxyInstanceMethodResolved = false;
+    private static @Nullable Method voxyGetInstanceMethod = null;
+
     private static boolean voxyIrisFieldsResolved = false;
     private static @Nullable Field irisCapturedViewportField = null;
     private static @Nullable Field irisUsedViewportField = null;
@@ -99,9 +102,13 @@ public final class VoxyCompat {
     public static boolean allowCreateRenderer(LevelRenderer candidate) {
         ensureHooksRegistered();
 
-        if (PortalViewRenderer.isRenderingViews()
-            || PortalRendering.isRendering()
-            || ClientWorldLoader.getIsWorldSwitched()) {
+        if (!shouldAllowCreateForState(
+            PortalViewRenderer.isRenderingViews(),
+            PortalRendering.isRendering(),
+            ClientWorldLoader.getIsWorldSwitched(),
+            IrisInterface.invoker.isShaders(),
+            IrisInterface.invoker.isMainPipelineReadyForCurrentDimension()
+        )) {
             return false;
         }
 
@@ -118,6 +125,29 @@ public final class VoxyCompat {
         evictOverflowOrStaleRenderers(candidate, currentGeneration);
         WARM_CACHE.touch(candidate, currentGeneration);
         return true;
+    }
+
+    /**
+     * Pure guard deciding whether {@code voxy$createRenderer()} may proceed right now.
+     * In addition to blocking portal views and temporary world switches, when Iris shaders are active
+     * creation MUST wait until Iris' main pipeline has been prepared for the player's current physical
+     * dimension: otherwise a pre-render {@code LevelExtractor.allChanged()} (e.g. stride resync on a
+     * blind crossing after enabling shaders, or {@code PipelineManager.preparePipeline}'s mid-call
+     * reload) binds Voxy to the previous dimension's already-bound {@code IrisVoxyRenderPipelineData},
+     * throwing {@code IllegalStateException: Pipeline data already bound} (which causes Voxy to disable
+     * Iris shaders, leak a {@code VoxyRenderSystem}, and deadlock on disconnect) or builds Voxy twice.
+     */
+    static boolean shouldAllowCreateForState(
+        boolean renderingViews,
+        boolean portalRendering,
+        boolean worldSwitched,
+        boolean shadersActive,
+        boolean mainPipelineReadyForCurrentDimension
+    ) {
+        if (renderingViews || portalRendering || worldSwitched) {
+            return false;
+        }
+        return !shadersActive || mainPipelineReadyForCurrentDimension;
     }
 
     /**
@@ -168,6 +198,10 @@ public final class VoxyCompat {
     public static void onShutdownRenderer(LevelRenderer renderer) {
         ensureHooksRegistered();
         WARM_CACHE.remove(renderer);
+        if (renderer == attemptedCreateForRenderer) {
+            attemptedCreateForRenderer = null;
+            attemptedCreateGeneration = -1;
+        }
     }
 
     /**
@@ -318,8 +352,16 @@ public final class VoxyCompat {
             else {
                 WARM_CACHE.touch(activeRenderer, currentGeneration);
                 evictOverflowOrStaleRenderers(activeRenderer, currentGeneration);
+                if (attemptedCreateForRenderer != activeRenderer) {
+                    attemptedCreateForRenderer = null;
+                    attemptedCreateGeneration = -1;
+                }
                 return;
             }
+        }
+
+        if (!isVoxySessionActive()) {
+            return;
         }
 
         boolean mainFrameRendered = lastRenderedMainRenderer == activeRenderer;
@@ -504,6 +546,31 @@ public final class VoxyCompat {
             voxyGetRenderSystemMethod = null;
             voxyShutdownRendererMethod = null;
             voxyCreateRendererMethod = null;
+        }
+    }
+
+    private static boolean isVoxySessionActive() {
+        if (!voxyInstanceMethodResolved) {
+            voxyInstanceMethodResolved = true;
+            try {
+                Class<?> voxyCommon = Class.forName("me.cortex.voxy.commonImpl.VoxyCommon");
+                voxyGetInstanceMethod = voxyCommon.getMethod("getInstance");
+            }
+            catch (Throwable t) {
+                LOGGER.debug("VoxyCommon.getInstance() unavailable: {}", t.toString());
+                voxyGetInstanceMethod = null;
+            }
+        }
+        if (voxyGetInstanceMethod == null) {
+            // Fail open on unexpected Voxy versions so creation is never permanently blocked.
+            return true;
+        }
+        try {
+            return voxyGetInstanceMethod.invoke(null) != null;
+        }
+        catch (Throwable t) {
+            LOGGER.debug("Failed to query VoxyCommon.getInstance(): {}", t.toString());
+            return true;
         }
     }
 

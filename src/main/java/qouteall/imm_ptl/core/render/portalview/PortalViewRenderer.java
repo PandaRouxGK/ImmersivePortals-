@@ -329,6 +329,7 @@ public class PortalViewRenderer {
     // a failure disables the Iris views until Iris recreates its pipelines (shader reload, pack/dimension change)
     private static boolean irisFailed = false;
     private static int irisFailedGeneration = 0;
+    private static int lastIrisPipelineGeneration = -1;
     private static boolean irisReleasePending = false;
 
     // persistent per-portal targets for Iris views: an Iris pipeline rebuilds its passes when the depth texture of
@@ -785,6 +786,7 @@ public class PortalViewRenderer {
         releaseIrisViewResources(true, System.nanoTime());
         irisReleasePending = false;
         irisFailed = false;
+        lastIrisPipelineGeneration = -1;
     }
 
     private static void endFrame() {
@@ -852,9 +854,14 @@ public class PortalViewRenderer {
                     .syncDimensionBeforePortalViews();
                 shaderPackFrame = iris.isShaders();
             }
+            int currentIrisGen = iris.getPipelineGeneration();
+            boolean generationChanged = PortalViewIrisPolicy.shouldReleaseTargetsForGenerationChange(
+                lastIrisPipelineGeneration, currentIrisGen
+            );
+            lastIrisPipelineGeneration = currentIrisGen;
             try {
-                if (irisReleasePending || (!shaderPackFrame && !irisTargets.isEmpty())) {
-                    // after a failure, or the pack was disabled: everything
+                if (irisReleasePending || generationChanged || (!shaderPackFrame && !irisTargets.isEmpty())) {
+                    // after a failure, Iris pipeline destruction (pack switch / End swap), or pack disabled: everything
                     releaseIrisViewResources(true, nowNanos);
                     irisReleasePending = false;
                 }
