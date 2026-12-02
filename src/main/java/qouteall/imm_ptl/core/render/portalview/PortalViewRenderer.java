@@ -867,6 +867,13 @@ public class PortalViewRenderer {
         if (!camera.isInitialized()) {
             return;
         }
+        RenderTarget mainTarget = gameRenderer.mainRenderTarget();
+        if (mainTarget == null
+            || !PortalFrustumGuard.isValidViewport(mainTarget.width, mainTarget.height)
+            || !PortalFrustumGuard.isValidCameraFov(camera.getFov())
+            || !PortalFrustumGuard.isFiniteVec3(camera.position())) {
+            return;
+        }
 
         Vec3 cameraPos = camera.position();
 
@@ -1076,6 +1083,9 @@ public class PortalViewRenderer {
         }
 
         RenderTarget mainTarget = gameRenderer.mainRenderTarget();
+        if (mainTarget == null || !PortalFrustumGuard.isValidViewport(mainTarget.width, mainTarget.height)) {
+            return;
+        }
         // Iris camera pipelines are paired 1:1 with their persistent TextureTarget in IrisViewPipelines
         TextureTarget target;
         final boolean irisView;
@@ -1109,10 +1119,19 @@ public class PortalViewRenderer {
             Matrix4f viewA = parentViewMatrix != null
                 ? new Matrix4f(parentViewMatrix)
                 : camera.getViewRotationMatrix(new Matrix4f());
+            if (!PortalFrustumGuard.isInvertibleFiniteMatrix(viewA)) {
+                return;
+            }
             Matrix4f transformation = PortalRenderer.getPortalTransformation(portal);
             Matrix4f viewB = transformation == null ? new Matrix4f(viewA) : viewA.mul(transformation, new Matrix4f());
+            if (!PortalFrustumGuard.isInvertibleFiniteMatrix(viewB)) {
+                return;
+            }
 
             Vec3 newCameraPos = portal.transformPoint(cameraPos);
+            if (!PortalFrustumGuard.isFiniteVec3(newCameraPos)) {
+                return;
+            }
 
             // the projection of the main camera
             Matrix4f projection;
@@ -1125,6 +1144,9 @@ public class PortalViewRenderer {
                 projection = camera.getViewRotationProjectionMatrix(new Matrix4f());
                 Matrix4f viewRotInverse = viewA.invert(new Matrix4f());
                 projection.mul(viewRotInverse); // projection = (P * V) * V^-1
+                if (!PortalFrustumGuard.isFiniteMatrix(projection)) {
+                    return;
+                }
 
                 // The main view multiplies hurt tilt, view bobbing and the portal/nausea spin into its projection. The pane is
                 // drawn in the main view, so the destination needs the same, or its content swims against the frame while walking.
@@ -1143,6 +1165,10 @@ public class PortalViewRenderer {
                         projection, mainCameraState, deltaTracker.getGameTimeDeltaPartialTick(false)
                     ));
                 }
+            }
+            if (!PortalFrustumGuard.isFiniteMatrix(projection)
+                || (screenEffects != null && !PortalFrustumGuard.isInvertibleFiniteMatrix(screenEffects))) {
+                return;
             }
             // the model-view the destination is rendered with
             Matrix4f renderView = screenEffects == null ? viewB : screenEffects.mul(viewB, new Matrix4f());
@@ -1195,15 +1221,24 @@ public class PortalViewRenderer {
             Matrix4f normalProjection = new Matrix4f(projection);
             Vector4f viewShaderClip = shaderClip;
 
-            // culling frustum (non-reversed projection; scale near/far with viewB so scaling portals keep full range)
+            // culling frustum (non-reversed projection; scale near/far with viewB so scaling portals keep full range,
+            // and use at least the configured options FOV just like vanilla Camera.createProjectionMatrixForCulling)
             float viewScale = java.lang.Math.clamp(
                 (float) java.lang.Math.cbrt(java.lang.Math.abs(viewB.determinant())), 1e-3f, 1e3f
             );
+            float cullFov = PortalFrustumGuard.computeSafeCullFov(
+                camera.getFov(), client.options.fov().get().floatValue()
+            );
             Matrix4f cullProjection = new Matrix4f().perspective(
-                (float) java.lang.Math.toRadians(camera.getFov()),
+                (float) java.lang.Math.toRadians(cullFov),
                 (float) mainTarget.width / mainTarget.height,
                 0.05f * viewScale, 1024.0f * viewScale, zZeroToOne
             );
+            if (!PortalFrustumGuard.isValidPortalRenderMatrices(
+                viewB, renderView, obliqueProjection, normalProjection, cullProjection, newCameraPos
+            )) {
+                return;
+            }
             Frustum frustum = new Frustum(viewB, cullProjection);
             frustum.prepare(newCameraPos.x, newCameraPos.y, newCameraPos.z);
 
