@@ -11,7 +11,6 @@ import org.slf4j.Logger;
 import qouteall.imm_ptl.core.CHelper;
 import qouteall.imm_ptl.core.IPGlobal;
 import qouteall.imm_ptl.core.IPMcHelper;
-import qouteall.imm_ptl.core.McHelper;
 import qouteall.imm_ptl.core.commands.PortalDebugCommands;
 import qouteall.imm_ptl.core.platform_specific.IPConfig;
 import qouteall.imm_ptl.core.platform_specific.O_O;
@@ -40,8 +39,6 @@ public class GcMonitor {
     private static long lastUpdateTime = 0;
     private static long lastLongPauseTime = 0;
     
-    public static final String LINK = "https://filmora.wondershare.com/game-recording/how-to-allocate-more-ram-to-minecraft.html";
-    
     @Environment(EnvType.CLIENT)
     public static void initClient() {
         IPGlobal.PRE_GAME_RENDER_EVENT.register(GcMonitor::update);
@@ -56,7 +53,6 @@ public class GcMonitor {
                         CHelper.printChat(
                             Component.translatable("imm_ptl.low_max_memory", maxMemoryMB)
                                 .withStyle(ChatFormatting.RED)
-                                .append(McHelper.getLinkText(LINK))
                                 .append(
                                     IPMcHelper.getDisableWarningText("low_max_memory")
                                 )
@@ -154,9 +150,7 @@ public class GcMonitor {
             if (client.player.tickCount > 40) {
                 if (MESSAGE_LIMIT.tryDecrement()) {
                     CHelper.printChat(
-                        Component.translatable("imm_ptl.memory_not_enough").append(
-                            McHelper.getLinkText(LINK)
-                        )
+                        Component.translatable("imm_ptl.memory_not_enough")
                     );
                 }
             }

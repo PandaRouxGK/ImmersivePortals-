@@ -17,7 +17,7 @@ import java.util.HashSet;
 public class IPConfig implements ConfigData {
     // json does not allow comments...
     @ConfigEntry.Gui.Excluded
-    public String check_the_wiki_for_more_information = "https://qouteall.fun/immptl/wiki/Config-Options";
+    public String check_the_wiki_for_more_information = "https://tigxr.com";
     
     // client visible configs
     
@@ -50,14 +50,14 @@ public class IPConfig implements ConfigData {
     @ConfigEntry.Category("client")
     public boolean clientTolerantVersionMismatchWithServer = false;
     @ConfigEntry.Category("client")
-    @ConfigEntry.Gui.Tooltip
-    public boolean compatibilityRenderMode = false;
-    @ConfigEntry.Category("client")
     @ConfigEntry.BoundedDiscrete(min = 25, max = 100)
     @ConfigEntry.Gui.Tooltip
     public int shaderPortalResolutionScale = 100;
     
     // client invisible configs
+    
+    @ConfigEntry.Gui.Excluded
+    public boolean compatibilityRenderMode = false;
     
     @ConfigEntry.Gui.Excluded
     public boolean checkModInfoFromInternet = false;
@@ -83,8 +83,6 @@ public class IPConfig implements ConfigData {
     public int portalWandCursorAlignment = 2; // zero for no align
     @ConfigEntry.Gui.Excluded
     public boolean saveMemoryInBufferPack = false;
-    @ConfigEntry.Gui.Excluded
-    public boolean initialScreenShown = false;
     
     // common visible configs
     
@@ -117,6 +115,7 @@ public class IPConfig implements ConfigData {
     public boolean easeCreativePermission = true;
     @ConfigEntry.Gui.Tooltip
     public boolean easeCommandStickPermission = false;
+    @ConfigEntry.Gui.Excluded
     public boolean portalsChangeGravityByDefault = false;
     public boolean portalWandUsableOnSurvivalMode = false;
     
@@ -170,7 +169,6 @@ public class IPConfig implements ConfigData {
             endPortalMode = IPGlobal.EndPortalMode.normal;
         }
         
-        IPGlobal.renderMode = compatibilityRenderMode ? IPGlobal.RenderMode.compatibility : IPGlobal.RenderMode.normal;
         IPGlobal.enableWarning = enableWarning;
         IPGlobal.enableMirrorCreation = enableMirrorCreation;
         IPGlobal.doCheckGlError = doCheckGlError;

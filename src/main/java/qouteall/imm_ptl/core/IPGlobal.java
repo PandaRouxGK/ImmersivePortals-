@@ -45,8 +45,6 @@ public class IPGlobal {
     
     public static boolean lagAttackProof = true;
     
-    public static RenderMode renderMode = RenderMode.normal;
-    
     public static boolean doCheckGlError = true;
     
     public static boolean renderYourselfInPortal = true;
@@ -145,13 +143,6 @@ public class IPGlobal {
     public static boolean moveDebugTextToTop = false;
     
     public static boolean boxPortalSpecialIteration = true;
-    
-    public static enum RenderMode {
-        normal,
-        compatibility,
-        debug,
-        none
-    }
     
     // this should not be in core but the config is in core
     public static enum NetherPortalMode {

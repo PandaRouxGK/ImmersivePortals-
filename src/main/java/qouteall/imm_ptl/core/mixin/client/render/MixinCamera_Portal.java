@@ -6,6 +6,7 @@ import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
@@ -15,7 +16,11 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import qouteall.imm_ptl.core.ducks.IEPortalCamera;
+import qouteall.imm_ptl.core.render.TransformationManager;
 
 @Mixin(Camera.class)
 public abstract class MixinCamera_Portal implements IEPortalCamera {
@@ -89,6 +94,24 @@ public abstract class MixinCamera_Portal implements IEPortalCamera {
         yRot = (float) java.lang.Math.toDegrees(java.lang.Math.atan2(-forwards.x, forwards.z));
         cullFrustum = newFrustum;
         matrixPropertiesDirty |= 3;
+    }
+
+    @Shadow
+    public abstract Matrix4f getViewRotationMatrix(Matrix4f dest);
+
+    @Inject(method = "createProjectionMatrixForCulling", at = @At("HEAD"), cancellable = true)
+    private void ip_useIsometricCullingProjection(CallbackInfoReturnable<Matrix4f> cir) {
+        if (TransformationManager.isIsometricView) {
+            cir.setReturnValue(TransformationManager.getIsometricCullingProjection());
+        }
+    }
+
+    @Inject(method = "getViewRotationProjectionMatrix", at = @At("HEAD"), cancellable = true)
+    private void ip_useIsometricViewRotationProjection(Matrix4f dest, CallbackInfoReturnable<Matrix4f> cir) {
+        if (TransformationManager.isIsometricView) {
+            Matrix4f viewRot = this.getViewRotationMatrix(new Matrix4f());
+            cir.setReturnValue(dest.set(TransformationManager.getIsometricProjection()).mul(viewRot));
+        }
     }
 
     @Override

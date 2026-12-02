@@ -1226,14 +1226,20 @@ public class PortalViewRenderer {
             float viewScale = java.lang.Math.clamp(
                 (float) java.lang.Math.cbrt(java.lang.Math.abs(viewB.determinant())), 1e-3f, 1e3f
             );
-            float cullFov = PortalFrustumGuard.computeSafeCullFov(
-                camera.getFov(), client.options.fov().get().floatValue()
-            );
-            Matrix4f cullProjection = new Matrix4f().perspective(
-                (float) java.lang.Math.toRadians(cullFov),
-                (float) mainTarget.width / mainTarget.height,
-                0.05f * viewScale, 1024.0f * viewScale, zZeroToOne
-            );
+            Matrix4f cullProjection;
+            if (qouteall.imm_ptl.core.render.TransformationManager.isIsometricView) {
+                cullProjection = qouteall.imm_ptl.core.render.TransformationManager.getIsometricCullingProjection();
+            }
+            else {
+                float cullFov = PortalFrustumGuard.computeSafeCullFov(
+                    camera.getFov(), client.options.fov().get().floatValue()
+                );
+                cullProjection = new Matrix4f().perspective(
+                    (float) java.lang.Math.toRadians(cullFov),
+                    (float) mainTarget.width / mainTarget.height,
+                    0.05f * viewScale, 1024.0f * viewScale, zZeroToOne
+                );
+            }
             if (!PortalFrustumGuard.isValidPortalRenderMatrices(
                 viewB, renderView, obliqueProjection, normalProjection, cullProjection, newCameraPos
             )) {
@@ -1433,7 +1439,11 @@ public class PortalViewRenderer {
             (qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer;
         GpuBufferSlice normalSlice = portalAccess.ip_getPortalProjectionBuffer(new Matrix4f(pendingNormalProjection), 0);
         pendingObliqueSlice = portalAccess.ip_getPortalProjectionBuffer(new Matrix4f(cameraState.projectionMatrix), 1);
-        RenderSystem.setProjectionMatrix(normalSlice, com.mojang.blaze3d.ProjectionType.PERSPECTIVE);
+        com.mojang.blaze3d.ProjectionType projectionType =
+            qouteall.imm_ptl.core.render.TransformationManager.isIsometricView
+                ? com.mojang.blaze3d.ProjectionType.ORTHOGRAPHIC
+                : com.mojang.blaze3d.ProjectionType.PERSPECTIVE;
+        RenderSystem.setProjectionMatrix(normalSlice, projectionType);
         // vanilla terrain.vsh positions sections relative to Globals.CameraBlockPos/CameraOffset, which still hold the
         // previous frame's MAIN camera here (written in GameRenderer.render). Not needed with Sodium, harmless with it.
         ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_updateGlobalSettingsForView(

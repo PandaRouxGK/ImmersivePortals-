@@ -1,5 +1,6 @@
 package qouteall.imm_ptl.core.render;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
@@ -247,32 +248,45 @@ public class TransformationManager {
         return matrix;
     }
     
-    // https://docs.microsoft.com/en-us/windows/win32/opengl/glortho
+    public static final float ISOMETRIC_NEAR = -2000.0f;
+    public static final float ISOMETRIC_FAR = 2000.0f;
+
+    /**
+     * Reverse-Z orthographic projection matching MC 26.2 Blaze3D's {@code Projection.getMatrix}
+     * convention (far mapped to 0/-1, near mapped to +1, compatible with both OpenGL and Vulkan).
+     */
     public static Matrix4f getIsometricProjection() {
         int w = client.getWindow().getWidth();
         int h = client.getWindow().getHeight();
-        
-        float wView = (isometricViewLength / h) * w;
-        
-        float near = -2000;
-        float far = 2000;
-        
-        float left = -wView / 2;
-        float right = wView / 2;
-        
-        float top = isometricViewLength / 2;
-        float bottom = -isometricViewLength / 2;
-        
-        float[] arr = new float[]{
-            2.0f / (right - left), 0, 0, -(right + left) / (right - left),
-            0, 2.0f / (top - bottom), 0, -(top + bottom) / (top - bottom),
-            0, 0, -2.0f / (far - near), -(far + near) / (far - near),
-            0, 0, 0, 1
-        };
-        Matrix4f m1 = new Matrix4f();
-        m1.set(arr);
-        
-        return m1;
+        boolean zZeroToOne = RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
+        return createIsometricProjection(w, h, isometricViewLength, zZeroToOne, true);
+    }
+
+    /**
+     * Non-reversed orthographic projection matching vanilla {@code Camera.createProjectionMatrixForCulling()}
+     * so {@code Frustum} / {@code FrustumIntersection} culls chunks cleanly against the orthographic box.
+     */
+    public static Matrix4f getIsometricCullingProjection() {
+        int w = client.getWindow().getWidth();
+        int h = client.getWindow().getHeight();
+        boolean zZeroToOne = RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
+        return createIsometricProjection(w, h, isometricViewLength, zZeroToOne, false);
+    }
+
+    public static Matrix4f createIsometricProjection(
+        int width, int height, float viewLength, boolean zZeroToOne, boolean reverseZ
+    ) {
+        int safeW = Math.max(1, width);
+        int safeH = Math.max(1, height);
+        float safeLen = (Float.isFinite(viewLength) && viewLength > 0.01f) ? viewLength : 50.0f;
+        float wView = (safeLen / safeH) * safeW;
+        float left = -wView * 0.5f;
+        float right = wView * 0.5f;
+        float bottom = -safeLen * 0.5f;
+        float top = safeLen * 0.5f;
+        float zNearParam = reverseZ ? ISOMETRIC_FAR : ISOMETRIC_NEAR;
+        float zFarParam = reverseZ ? ISOMETRIC_NEAR : ISOMETRIC_FAR;
+        return new Matrix4f().setOrtho(left, right, bottom, top, zNearParam, zFarParam, zZeroToOne);
     }
     
     public static boolean isCalculatingViewBobbingOffset = false;
@@ -280,7 +294,7 @@ public class TransformationManager {
     @Environment(EnvType.CLIENT)
     public static class RemoteCallables {
         public static void enableIsometricView(float viewLength) {
-            isometricViewLength = viewLength;
+            isometricViewLength = (Float.isFinite(viewLength) && viewLength > 0.01f) ? viewLength : 50.0f;
             isIsometricView = true;
             
             client.smartCull = false;

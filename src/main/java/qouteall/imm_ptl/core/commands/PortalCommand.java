@@ -1837,7 +1837,7 @@ public class PortalCommand {
             .literal("wiki")
             .executes(context -> {
                 context.getSource().getPlayerOrException().sendSystemMessage(
-                    McHelper.getLinkText("https://qouteall.fun/immptl/wiki/Commands-Reference")
+                    McHelper.getLinkText("https://tigxr.com")
                 );
                 return 0;
             })

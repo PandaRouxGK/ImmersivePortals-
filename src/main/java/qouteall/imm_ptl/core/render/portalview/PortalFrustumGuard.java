@@ -23,8 +23,8 @@ public final class PortalFrustumGuard {
     public static final float MIN_VALID_FOV = 0.5f;
     public static final float MAX_VALID_FOV = 179.5f;
     public static final float DEFAULT_FALLBACK_FOV = 70.0f;
-    public static final float MIN_VALID_DETERMINANT = 1e-9f;
-    public static final float MIN_VIEW_VECTOR_LEN_SQ = 1e-8f;
+    public static final float MIN_VALID_DETERMINANT = 1e-12f;
+    public static final float MIN_VIEW_VECTOR_LEN_SQ = 1e-10f;
 
     private PortalFrustumGuard() {
     }

@@ -278,9 +278,6 @@ public class CommandStickItem extends Item {
             "reverse_accelerate50", "debug accelerate -50"
         );
         registerPortalSubCommandStick(
-            "enable_gravity_change", "nbt {teleportChangesGravity:true}"
-        );
-        registerPortalSubCommandStick(
             "make_invisible", "nbt {isVisible:false}"
         );
         registerPortalSubCommandStick(

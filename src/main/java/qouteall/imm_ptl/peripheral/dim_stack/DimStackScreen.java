@@ -134,7 +134,7 @@ public class DimStackScreen extends Screen {
             Component.literal("?"),
             button -> {
                 CHelper.openLinkConfirmScreen(
-                    parent, "https://qouteall.fun/immptl/wiki/Dimension-Stack"
+                    parent, "https://tigxr.com"
                 );
             }
         ).build();

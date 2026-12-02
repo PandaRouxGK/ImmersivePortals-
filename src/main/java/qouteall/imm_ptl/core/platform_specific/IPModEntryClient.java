@@ -4,11 +4,8 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
-import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.EntityType;
-import qouteall.imm_ptl.core.CHelper;
 import qouteall.imm_ptl.core.IPGlobal;
-import qouteall.imm_ptl.core.IPMcHelper;
 import qouteall.imm_ptl.core.IPModMainClient;
 import qouteall.imm_ptl.core.compat.IPModInfoChecking;
 import qouteall.imm_ptl.core.compat.iris_compatibility.ExperimentalIrisPortalRenderer;
@@ -27,7 +24,6 @@ import qouteall.imm_ptl.core.portal.nether_portal.NetherPortalEntity;
 import qouteall.imm_ptl.core.render.LoadingIndicatorRenderer;
 import qouteall.imm_ptl.core.render.PortalEntityRenderer;
 import qouteall.q_misc_util.Helper;
-import qouteall.q_misc_util.my_util.MyTaskList;
 
 import java.util.Arrays;
 
@@ -95,16 +91,6 @@ public class IPModEntryClient implements ClientModInitializer {
             Helper.log("Sodium is present");
             
             SodiumInterface.invoker = new SodiumInterface.OnSodiumPresent();
-            
-            // Sodium compat is pretty ok now. No warning needed.
-//            IPGlobal.clientTaskList.addTask(MyTaskList.oneShotTask(() -> {
-//                if (IPGlobal.enableWarning) {
-//                    CHelper.printChat(
-//                        Component.translatable("imm_ptl.sodium_warning")
-//                            .append(IPMcHelper.getDisableWarningText())
-//                    );
-//                }
-//            }));
         }
         else {
             Helper.log("Sodium is not present");
@@ -122,15 +108,6 @@ public class IPModEntryClient implements ClientModInitializer {
                 Helper.err("Failed to initialize the Iris compatibility, shader packs will hide portal views: " + e);
             }
             ExperimentalIrisPortalRenderer.init();
-            
-            IPGlobal.CLIENT_TASK_LIST.addTask(MyTaskList.oneShotTask(() -> {
-                if (IPConfig.getConfig().shouldDisplayWarning("iris")) {
-                    CHelper.printChat(
-                        Component.translatable("imm_ptl.iris_warning")
-                            .append(IPMcHelper.getDisableWarningText("iris"))
-                    );
-                }
-            }));
         }
         else {
             Helper.log("Iris is not present");
