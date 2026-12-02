@@ -120,6 +120,12 @@ public class PortalViewRenderer {
         }
         lightmapStates.remove(dim);
         lightmapFrame.remove(dim);
+        try {
+            qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.invoker.releaseDimensionPortalViews(dim);
+        }
+        catch (Throwable e) {
+            LOGGER.error("Failed to release Iris portal views for removed dimension {}", dim.identifier(), e);
+        }
     }
 
     public static void onResourceManagerReload() {
@@ -310,15 +316,15 @@ public class PortalViewRenderer {
     private static String shaderFallbackLoggedReason = null;
 
     // ---- active Iris shader pack (see IrisInterface, compat.iris_portal_view, PORTING.md section B) ----
-    // With a pack, each view renders through its own Iris camera pipeline (bounded: at most 2 views, no nested
-    // views), keeps the plain projection (shader packs reconstruct distances from depth) and is clipped by the
-    // pack's G-buffer programs instead of the oblique near plane. Iris' final pass overwrites the main target at the
-    // end of LevelRenderer.render, so the main panes are drawn after it (onAfterMainLevelRender).
+    // With a pack, each view renders through a dimension-pooled Iris camera pipeline paired 1:1 with its
+    // offscreen TextureTarget (bounded: at most 2 views per frame, no nested views), keeps the plain projection
+    // (shader packs reconstruct distances from depth) and is clipped by the pack's G-buffer programs instead of
+    // the oblique near plane. Iris' final pass overwrites the main target at the end of LevelRenderer.render,
+    // so the main panes are drawn after it (onAfterMainLevelRender).
     public static final int MAX_VIEWS_WITH_SHADERS = 2;
-    private static final int MAX_IRIS_TARGETS = PortalViewIrisPolicy.MAX_CACHED_PIPELINES;
-    static final long IRIS_TARGET_IDLE_EXPIRY_NANOS = PortalViewIrisPolicy.IDLE_EXPIRY_NANOS;
     // a shader pack is active this frame
     private static boolean shaderPackFrame = false;
+    private static boolean irisResourcesAllocated = false;
     // portal views are rendered through Iris camera pipelines this frame
     private static boolean irisViewsThisFrame = false;
     // MixinGameRenderer_Portal's hook before the main LevelRenderer.render ran (require = 0)
@@ -332,74 +338,14 @@ public class PortalViewRenderer {
     private static int lastIrisPipelineGeneration = -1;
     private static boolean irisReleasePending = false;
 
-    // persistent per-portal targets for Iris views: an Iris pipeline rebuilds its passes when the depth texture of
-    // GameRenderer.mainRenderTarget() changes, so a camera pipeline must always render into the same target
-    private static final class IrisViewTarget {
-        TextureTarget target;
-        long lastUsedNanos;
-    }
-
-    private static final java.util.LinkedHashMap<java.util.UUID, IrisViewTarget> irisTargets =
-        new java.util.LinkedHashMap<>(8, 0.75f, true);
-
-    private static TextureTarget acquireIrisTarget(java.util.UUID portalId, int width, int height) {
-        IrisViewTarget entry = irisTargets.get(portalId);
-        if (entry == null) {
-            while (irisTargets.size() >= MAX_IRIS_TARGETS) {
-                java.util.UUID oldestId = irisTargets.keySet().iterator().next();
-                IrisViewTarget oldest = irisTargets.remove(oldestId);
-                try {
-                    if (oldest != null && oldest.target != null) {
-                        oldest.target.destroyBuffers();
-                    }
-                    qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.invoker.releasePortalView(oldestId);
-                }
-                catch (Throwable e) {
-                    LOGGER.error("Failed to evict the Iris portal view resources of {}", oldestId, e);
-                }
-            }
-            entry = new IrisViewTarget();
-            irisTargets.put(portalId, entry);
+    /** Releases all pooled Iris camera pipelines and their paired offscreen targets. */
+    private static void releaseAllIrisViewResources() {
+        irisResourcesAllocated = false;
+        try {
+            qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.invoker.releaseAllPortalViews();
         }
-        if (entry.target != null && (entry.target.width != width || entry.target.height != height)) {
-            entry.target.destroyBuffers();
-            entry.target = null;
-        }
-        if (entry.target == null) {
-            entry.target = new TextureTarget("Portal view (Iris)", width, height, true, GpuFormat.RGBA8_UNORM);
-        }
-        entry.lastUsedNanos = System.nanoTime();
-        return entry.target;
-    }
-
-    /** Releases persistent Iris targets and camera pipelines (all of them, or the ones unused for a while). */
-    private static void releaseIrisViewResources(boolean all, long nowNanos) {
-        if (irisTargets.isEmpty() && !all) {
-            return;
-        }
-        java.util.Iterator<java.util.Map.Entry<java.util.UUID, IrisViewTarget>> iterator = irisTargets.entrySet().iterator();
-        while (iterator.hasNext()) {
-            java.util.Map.Entry<java.util.UUID, IrisViewTarget> entry = iterator.next();
-            if (all || nowNanos - entry.getValue().lastUsedNanos > IRIS_TARGET_IDLE_EXPIRY_NANOS) {
-                try {
-                    if (entry.getValue().target != null) {
-                        entry.getValue().target.destroyBuffers();
-                    }
-                    qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.invoker.releasePortalView(entry.getKey());
-                }
-                catch (Throwable e) {
-                    LOGGER.error("Failed to release the Iris portal view resources of {}", entry.getKey(), e);
-                }
-                iterator.remove();
-            }
-        }
-        if (all) {
-            try {
-                qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.invoker.releaseAllPortalViews();
-            }
-            catch (Throwable e) {
-                LOGGER.error("Failed to release the Iris camera pipelines", e);
-            }
+        catch (Throwable e) {
+            LOGGER.error("Failed to release the Iris camera pipelines", e);
         }
     }
 
@@ -492,7 +438,8 @@ public class PortalViewRenderer {
             net.minecraft.client.renderer.blockentity.AbstractEndPortalRenderer.END_PORTAL_LOCATION
         );
 
-        try (ByteBufferBuilder byteBuffer = new ByteBufferBuilder(4096)) {
+        ByteBufferBuilder byteBuffer = acquireMeshBuffer();
+        try {
             BufferBuilder builder = new BufferBuilder(byteBuffer, PrimitiveTopology.TRIANGLES, DefaultVertexFormat.POSITION);
             portal.renderViewAreaMesh(
                 portal.getOriginPos().subtract(cameraPos),
@@ -531,6 +478,9 @@ public class PortalViewRenderer {
                     renderPass.drawIndexed(vertexCount, 1, 0, 0, 0);
                 }
             }
+        }
+        finally {
+            byteBuffer.clear();
         }
     }
 
@@ -590,7 +540,8 @@ public class PortalViewRenderer {
             );
         }
 
-        try (ByteBufferBuilder byteBuffer = new ByteBufferBuilder(cellsW * cellsH * 6 * 20 + 64)) {
+        ByteBufferBuilder byteBuffer = acquireMeshBuffer();
+        try {
             BufferBuilder builder = new BufferBuilder(byteBuffer, PrimitiveTopology.TRIANGLES, DefaultVertexFormat.POSITION_TEX);
             for (int i = 0; i < cellsW; i++) {
                 for (int j = 0; j < cellsH; j++) {
@@ -638,6 +589,9 @@ public class PortalViewRenderer {
                     renderPass.drawIndexed(vertexCount, 1, 0, 0, 0);
                 }
             }
+        }
+        finally {
+            byteBuffer.clear();
         }
     }
 
@@ -707,6 +661,15 @@ public class PortalViewRenderer {
     private static final Deque<TextureTarget> targetPool = new ArrayDeque<>();
     private static final List<GpuBuffer> buffersToClose = new ArrayList<>();
     private static GpuSampler sampler;
+    private static GpuSampler linearSampler;
+    private static ByteBufferBuilder reusableMeshBuffer;
+
+    private static ByteBufferBuilder acquireMeshBuffer() {
+        if (reusableMeshBuffer == null) {
+            reusableMeshBuffer = new ByteBufferBuilder(4096);
+        }
+        return reusableMeshBuffer;
+    }
 
     private static RenderTarget activeTarget = null;
     private static boolean isRenderingViews = false;
@@ -782,8 +745,16 @@ public class PortalViewRenderer {
             sampler.close();
             sampler = null;
         }
-        // world change / disconnect: Iris camera pipelines and their targets
-        releaseIrisViewResources(true, System.nanoTime());
+        if (linearSampler != null) {
+            linearSampler.close();
+            linearSampler = null;
+        }
+        if (reusableMeshBuffer != null) {
+            reusableMeshBuffer.close();
+            reusableMeshBuffer = null;
+        }
+        // world change / disconnect: Iris camera pipelines and their paired targets
+        releaseAllIrisViewResources();
         irisReleasePending = false;
         irisFailed = false;
         lastIrisPipelineGeneration = -1;
@@ -851,7 +822,7 @@ public class PortalViewRenderer {
                 // release old pipelines BEFORE portal views build reverse-portal camera pipelines against the
                 // outgoing dimension's pack (avoiding an immediate destroy + double shader compile in the same frame).
                 qouteall.imm_ptl.core.compat.euphoria_compatibility.EuphoriaPatcherCompat
-                    .syncDimensionBeforePortalViews();
+                    .syncDimensionBeforePortalViews(client.level);
                 shaderPackFrame = iris.isShaders();
             }
             int currentIrisGen = iris.getPipelineGeneration();
@@ -860,13 +831,10 @@ public class PortalViewRenderer {
             );
             lastIrisPipelineGeneration = currentIrisGen;
             try {
-                if (irisReleasePending || generationChanged || (!shaderPackFrame && !irisTargets.isEmpty())) {
+                if (irisReleasePending || generationChanged || (!shaderPackFrame && irisResourcesAllocated)) {
                     // after a failure, Iris pipeline destruction (pack switch / End swap), or pack disabled: everything
-                    releaseIrisViewResources(true, nowNanos);
+                    releaseAllIrisViewResources();
                     irisReleasePending = false;
-                }
-                else {
-                    releaseIrisViewResources(false, nowNanos);
                 }
                 iris.onFrameStart(frameCounter);
             }
@@ -943,7 +911,10 @@ public class PortalViewRenderer {
                 }
                 boolean hasCachedIrisPipeline = false;
                 if (irisViewsThisFrame) {
-                    hasCachedIrisPipeline = iris.hasPortalViewPipeline(portal.getUUID());
+                    ClientLevel destWorld = ClientWorldLoader.getOptionalWorld(portal.getDestDim());
+                    hasCachedIrisPipeline = iris.hasReusablePortalViewPipeline(
+                        portal.getUUID(), destWorld, frameCounter
+                    );
                     PlaceholderState existingPlaceholder = placeholderStates.get(portal.getUUID());
                     int shownFrames = existingPlaceholder == null ? 0 : existingPlaceholder.placeholderShownFrames;
                     if (shouldDeferFirstIrisCompile(
@@ -1105,11 +1076,28 @@ public class PortalViewRenderer {
         }
 
         RenderTarget mainTarget = gameRenderer.mainRenderTarget();
-        // Iris camera pipelines must keep rendering into the same target (see irisTargets)
-        boolean irisView = irisViewsThisFrame;
-        TextureTarget target = irisView
-            ? acquireIrisTarget(portal.getUUID(), mainTarget.width, mainTarget.height)
-            : acquireTarget(mainTarget.width, mainTarget.height);
+        // Iris camera pipelines are paired 1:1 with their persistent TextureTarget in IrisViewPipelines
+        TextureTarget target;
+        final boolean irisView;
+        if (irisViewsThisFrame) {
+            int scaledW = PortalViewIrisPolicy.scaledDimension(mainTarget.width, IPGlobal.shaderPortalResolutionScale);
+            int scaledH = PortalViewIrisPolicy.scaledDimension(mainTarget.height, IPGlobal.shaderPortalResolutionScale);
+            TextureTarget irisTarget = qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.invoker
+                .acquirePortalViewTarget(portal.getUUID(), destWorld, scaledW, scaledH, frameCounter);
+            if (irisTarget != null) {
+                irisResourcesAllocated = true;
+                target = irisTarget;
+                irisView = true;
+            }
+            else {
+                target = acquireTarget(scaledW, scaledH);
+                irisView = false;
+            }
+        }
+        else {
+            target = acquireTarget(mainTarget.width, mainTarget.height);
+            irisView = false;
+        }
 
         boolean targetCommitted = false;
         try {
@@ -1385,7 +1373,9 @@ public class PortalViewRenderer {
         RenderSystem.setProjectionMatrix(normalSlice, com.mojang.blaze3d.ProjectionType.PERSPECTIVE);
         // vanilla terrain.vsh positions sections relative to Globals.CameraBlockPos/CameraOffset, which still hold the
         // previous frame's MAIN camera here (written in GameRenderer.render). Not needed with Sodium, harmless with it.
-        ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_updateGlobalSettingsForView(deltaTracker, cameraPos);
+        ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_updateGlobalSettingsForView(
+            deltaTracker, cameraPos, target.width, target.height
+        );
 
         // own fog UBO per view (see fogRendererPool). fogRenderer.setupFog above must stay on the main FogRenderer:
         // Sodium reads its fog parameters from there in LevelExtractor.extract
@@ -1417,8 +1407,8 @@ public class PortalViewRenderer {
         Runnable endIrisView = null;
         try {
             if (irisView) {
-                // Iris' LevelRenderer hook now gets this view's camera pipeline (created on first use)
-                endIrisView = iris.beginPortalView(parentPortal.getUUID());
+                // Iris' LevelRenderer hook now gets this view's pooled camera pipeline (reused or created on first use)
+                endIrisView = iris.beginPortalView(parentPortal.getUUID(), target, frameCounter);
                 iris.setShaderClipping(shaderClip);
             }
             destRenderer.render(
@@ -1524,7 +1514,8 @@ public class PortalViewRenderer {
         double width = portal.getWidth();
         double height = portal.getHeight();
 
-        try (ByteBufferBuilder byteBuffer = new ByteBufferBuilder(4096)) {
+        ByteBufferBuilder byteBuffer = acquireMeshBuffer();
+        try {
             BufferBuilder builder = new BufferBuilder(byteBuffer, PrimitiveTopology.TRIANGLES, DefaultVertexFormat.POSITION_TEX);
             portal.renderViewAreaMesh(
                 originRel,
@@ -1573,6 +1564,9 @@ public class PortalViewRenderer {
                     renderPass.drawIndexed(vertexCount, 1, 0, 0, 0);
                 }
             }
+        }
+        finally {
+            byteBuffer.clear();
         }
     }
 
@@ -1638,7 +1632,8 @@ public class PortalViewRenderer {
         Portal portal = view.portal;
 
         MeshData meshData;
-        try (ByteBufferBuilder byteBuffer = new ByteBufferBuilder(4096)) {
+        ByteBufferBuilder byteBuffer = acquireMeshBuffer();
+        try {
             BufferBuilder builder = new BufferBuilder(byteBuffer, PrimitiveTopology.TRIANGLES, DefaultVertexFormat.POSITION);
             portal.renderViewAreaMesh(
                 portal.getOriginPos().subtract(cameraPos),
@@ -1659,6 +1654,20 @@ public class PortalViewRenderer {
             meshData = builder.build();
             if (meshData == null) {
                 return;
+            }
+
+            GpuSampler viewSampler;
+            if (view.target.width != mainTarget.width || view.target.height != mainTarget.height) {
+                if (linearSampler == null) {
+                    linearSampler = RenderSystem.getDevice().createSampler(
+                        AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE,
+                        FilterMode.LINEAR, FilterMode.LINEAR, 1, OptionalDouble.empty()
+                    );
+                }
+                viewSampler = linearSampler;
+            }
+            else {
+                viewSampler = sampler;
             }
 
             try (meshData) {
@@ -1682,12 +1691,15 @@ public class PortalViewRenderer {
                     renderPass.setPipeline(PORTAL_VIEW_PIPELINE);
                     RenderSystem.bindDefaultUniforms(renderPass);
                     renderPass.setUniform("DynamicTransforms", dynamicTransform);
-                    renderPass.bindTexture("Sampler0", view.target.getColorTextureView(), sampler);
+                    renderPass.bindTexture("Sampler0", view.target.getColorTextureView(), viewSampler);
                     renderPass.setVertexBuffer(0, vertexBuffer.slice());
                     renderPass.setIndexBuffer(indexBuffer, indices.type());
                     renderPass.drawIndexed(vertexCount, 1, 0, 0, 0);
                 }
             }
+        }
+        finally {
+            byteBuffer.clear();
         }
     }
 }

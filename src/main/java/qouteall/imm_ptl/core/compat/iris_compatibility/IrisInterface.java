@@ -1,6 +1,10 @@
 package qouteall.imm_ptl.core.compat.iris_compatibility;
 
+import com.mojang.blaze3d.pipeline.TextureTarget;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.extract.LevelExtractor;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector4fc;
 
@@ -69,10 +73,23 @@ public class IrisInterface {
         }
 
         /**
-         * Selects (creating it if needed) the camera pipeline of the given portal view as Iris' current pipeline.
-         * Always run the returned restoration in finally. May throw if the pipeline cannot be created.
+         * Acquires the persistent offscreen {@link TextureTarget} paired with the pooled Iris camera
+         * pipeline for {@code portalId} / {@code destWorld} on {@code currentFrame}. Reuses an idle
+         * warm same-dimension slot's paired target when available so Iris never triggers
+         * {@code RenderTargets.resizeIfNeeded()} on pipeline reassignment.
          */
-        public Runnable beginPortalView(UUID portalId) {
+        public @Nullable TextureTarget acquirePortalViewTarget(
+            UUID portalId, @Nullable ClientLevel destWorld, int width, int height, long currentFrame
+        ) {
+            return null;
+        }
+
+        /**
+         * Selects (reusing a warm same-dimension slot or compiling a new one if needed) the camera
+         * pipeline for {@code portalId} paired with {@code target} on {@code currentFrame} as Iris'
+         * current pipeline. Always run the returned restoration in finally.
+         */
+        public Runnable beginPortalView(UUID portalId, TextureTarget target, long currentFrame) {
             return () -> {};
         }
 
@@ -82,11 +99,17 @@ public class IrisInterface {
          */
         public void setShaderClipping(@Nullable Vector4fc coefficients) {}
 
-        /** Releases camera pipelines that were not used for a while. */
+        /** Releases idle extra simultaneous-view pipelines while keeping 1 warm slot per dimension. */
         public void onFrameStart(long frame) {}
 
-        /** Whether a cached Iris camera pipeline already exists for this portal view. */
-        public boolean hasPortalViewPipeline(UUID portalId) {
+        /**
+         * Whether an already-compiled Iris camera pipeline can immediately serve {@code portalId}
+         * looking into {@code destWorld} on {@code currentFrame} (either an exact-UUID match or an
+         * idle warm pipeline for the same destination dimension) with 0 ms shader compile cost.
+         */
+        public boolean hasReusablePortalViewPipeline(
+            UUID portalId, @Nullable ClientLevel destWorld, long currentFrame
+        ) {
             return false;
         }
 
@@ -99,7 +122,8 @@ public class IrisInterface {
             return true;
         }
 
-        public void releasePortalView(UUID portalId) {}
+        /** Releases all cached portal-view pipelines and targets for a dynamically removed dimension. */
+        public void releaseDimensionPortalViews(ResourceKey<Level> dimension) {}
 
         public void releaseAllPortalViews() {}
 

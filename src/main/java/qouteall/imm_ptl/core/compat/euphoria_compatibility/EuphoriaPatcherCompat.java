@@ -11,6 +11,10 @@ import qouteall.imm_ptl.core.render.portalview.PortalViewRenderer;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
@@ -57,8 +61,9 @@ public final class EuphoriaPatcherCompat {
         "EUPHORIA_PATCHES_DIMENSION_IN_PROPERTIES";
 
     private static boolean refreshMembersResolved = false;
-    private static @Nullable Method beforePreparePipelineMethod = null;
+    private static @Nullable MethodHandle beforePreparePipelineHandle = null;
     private static @Nullable Field lastHandledDimField = null;
+    private static @Nullable WeakReference<Object> lastSyncedMainLevelRef = null;
 
     private static boolean shaderPackPathMethodResolved = false;
     private static @Nullable Method getCurrentShaderpackPathMethod = null;
@@ -309,18 +314,34 @@ public final class EuphoriaPatcherCompat {
      * is not loaded or while suppressed.
      */
     public static void syncDimensionBeforePortalViews() {
-        runDimensionSyncIfAllowed(
+        syncDimensionBeforePortalViews(null);
+    }
+
+    /**
+     * Same-level fast path: skips the reflective/handle call into Euphoria Patcher on frames where
+     * {@code currentLevel} is the exact same {@code ClientLevel} instance as the previous frame
+     * (main-world {@code PipelineManager.preparePipeline} already keeps Euphoria's heartbeat warm),
+     * while firing immediately on the exact frame a seamless dimension transition occurs.
+     */
+    public static void syncDimensionBeforePortalViews(@Nullable Object currentLevel) {
+        if (currentLevel != null) {
+            WeakReference<Object> ref = lastSyncedMainLevelRef;
+            if (ref != null && ref.get() == currentLevel) {
+                return;
+            }
+        }
+        boolean ran = runDimensionSyncIfAllowed(
             PortalViewRenderer.isRenderingViews(),
             PortalRendering.isRendering(),
             ClientWorldLoader.getIsWorldSwitched(),
             () -> {
                 resolveRefreshMembers();
-                Method method = beforePreparePipelineMethod;
-                if (method == null) {
+                MethodHandle handle = beforePreparePipelineHandle;
+                if (handle == null) {
                     return;
                 }
                 try {
-                    method.invoke(null);
+                    handle.invokeExact();
                 }
                 catch (Throwable t) {
                     LOGGER.debug(
@@ -329,6 +350,9 @@ public final class EuphoriaPatcherCompat {
                 }
             }
         );
+        if (ran && currentLevel != null) {
+            lastSyncedMainLevelRef = new WeakReference<>(currentLevel);
+        }
     }
 
     static boolean runDimensionSyncIfAllowed(
@@ -395,7 +419,9 @@ public final class EuphoriaPatcherCompat {
             Class<?> cls = Class.forName(
                 "com.euphoriapatches.euphoria_patcher.integration.iris.DimensionShaderRefresh"
             );
-            beforePreparePipelineMethod = cls.getMethod("beforePreparePipeline");
+            beforePreparePipelineHandle = MethodHandles.publicLookup()
+                .unreflect(cls.getMethod("beforePreparePipeline"))
+                .asType(MethodType.methodType(void.class));
             try {
                 Field f = cls.getDeclaredField("lastHandledDim");
                 f.setAccessible(true);
@@ -407,12 +433,12 @@ public final class EuphoriaPatcherCompat {
             }
         }
         catch (ClassNotFoundException ignored) {
-            beforePreparePipelineMethod = null;
+            beforePreparePipelineHandle = null;
             lastHandledDimField = null;
         }
         catch (Throwable t) {
             LOGGER.debug("Could not resolve EuphoriaPatcher DimensionShaderRefresh members", t);
-            beforePreparePipelineMethod = null;
+            beforePreparePipelineHandle = null;
             lastHandledDimField = null;
         }
     }

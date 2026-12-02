@@ -270,10 +270,13 @@ public abstract class MixinGameRenderer_Portal implements IEGameRendererPortal {
     }
     
     @Override
-    public void ip_updateGlobalSettingsForView(DeltaTracker deltaTracker, net.minecraft.world.phys.Vec3 cameraPos) {
+    public void ip_updateGlobalSettingsForView(
+        DeltaTracker deltaTracker, net.minecraft.world.phys.Vec3 cameraPos, int targetWidth, int targetHeight
+    ) {
         net.minecraft.client.renderer.state.GameRenderState state = gameRenderState();
         globalSettingsUniform.update(
-            state.windowRenderState.width, state.windowRenderState.height,
+            targetWidth > 0 ? targetWidth : state.windowRenderState.width,
+            targetHeight > 0 ? targetHeight : state.windowRenderState.height,
             state.optionsRenderState.glintStrength,
             minecraft.level == null ? 0L : minecraft.level.getGameTime(),
             deltaTracker,

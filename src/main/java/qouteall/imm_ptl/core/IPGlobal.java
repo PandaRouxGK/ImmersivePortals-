@@ -97,6 +97,8 @@ public class IPGlobal {
     public static boolean enableSharedBlockMeshBuffers = true;
     
     public static boolean saveMemoryInBufferPack = true;
+
+    public static int shaderPortalResolutionScale = 100;
     
     public static boolean enableDatapackPortalGen = true;
     

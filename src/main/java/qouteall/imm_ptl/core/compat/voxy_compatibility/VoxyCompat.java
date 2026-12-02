@@ -14,8 +14,10 @@ import qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface;
 import qouteall.imm_ptl.core.render.context_management.PortalRendering;
 import qouteall.imm_ptl.core.render.portalview.PortalViewRenderer;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -60,16 +62,18 @@ public final class VoxyCompat {
     private static final WarmRendererCache<LevelRenderer> WARM_CACHE =
         new WarmRendererCache<>(MAX_WARM_RENDERERS);
     private static @Nullable LevelRenderer lastRenderedMainRenderer = null;
+    private static @Nullable LevelRenderer lastSyncedActiveRenderer = null;
+    private static int lastSyncedGeneration = -1;
     private static @Nullable LevelRenderer attemptedCreateForRenderer = null;
     private static int attemptedCreateGeneration = -1;
 
     private static boolean voxyRendererMethodsResolved = false;
-    private static @Nullable Method voxyGetRenderSystemMethod = null;
-    private static @Nullable Method voxyShutdownRendererMethod = null;
-    private static @Nullable Method voxyCreateRendererMethod = null;
+    private static @Nullable MethodHandle voxyGetRenderSystemHandle = null;
+    private static @Nullable MethodHandle voxyShutdownRendererHandle = null;
+    private static @Nullable MethodHandle voxyCreateRendererHandle = null;
 
     private static boolean voxyInstanceMethodResolved = false;
-    private static @Nullable Method voxyGetInstanceMethod = null;
+    private static @Nullable MethodHandle voxyGetInstanceHandle = null;
 
     private static boolean voxyIrisFieldsResolved = false;
     private static @Nullable Field irisCapturedViewportField = null;
@@ -198,6 +202,10 @@ public final class VoxyCompat {
     public static void onShutdownRenderer(LevelRenderer renderer) {
         ensureHooksRegistered();
         WARM_CACHE.remove(renderer);
+        if (renderer == lastSyncedActiveRenderer) {
+            lastSyncedActiveRenderer = null;
+            lastSyncedGeneration = -1;
+        }
         if (renderer == attemptedCreateForRenderer) {
             attemptedCreateForRenderer = null;
             attemptedCreateGeneration = -1;
@@ -236,13 +244,13 @@ public final class VoxyCompat {
 
     private static void shutdownAllKnownRenderers() {
         resolveVoxyRendererMethods();
-        if (voxyGetRenderSystemMethod != null && voxyShutdownRendererMethod != null) {
+        if (voxyGetRenderSystemHandle != null && voxyShutdownRendererHandle != null) {
             boolean prevForce = forceAllowShutdown;
             forceAllowShutdown = true;
             try {
                 for (LevelRenderer renderer : collectKnownRenderers()) {
                     if (hasVoxyRenderSystem(renderer)) {
-                        invokeNoArg(voxyShutdownRendererMethod, renderer, "voxy$shutdownRenderer");
+                        invokeRendererVoid(voxyShutdownRendererHandle, renderer, "voxy$shutdownRenderer");
                     }
                 }
             }
@@ -252,6 +260,8 @@ public final class VoxyCompat {
         }
         WARM_CACHE.clear();
         lastRenderedMainRenderer = null;
+        lastSyncedActiveRenderer = null;
+        lastSyncedGeneration = -1;
         attemptedCreateForRenderer = null;
         attemptedCreateGeneration = -1;
     }
@@ -331,9 +341,9 @@ public final class VoxyCompat {
         }
 
         resolveVoxyRendererMethods();
-        if (voxyGetRenderSystemMethod == null
-            || voxyShutdownRendererMethod == null
-            || voxyCreateRendererMethod == null) {
+        if (voxyGetRenderSystemHandle == null
+            || voxyShutdownRendererHandle == null
+            || voxyCreateRendererHandle == null) {
             return;
         }
 
@@ -345,13 +355,21 @@ public final class VoxyCompat {
             if (recordedGen != null && recordedGen != currentGeneration) {
                 // Stale renderer from a previous Iris pipeline generation: shut it down now and wait for
                 // the new dimension's Iris pipeline before recreating.
-                invokeNoArg(voxyShutdownRendererMethod, activeRenderer, "voxy$shutdownRenderer");
+                invokeRendererVoid(voxyShutdownRendererHandle, activeRenderer, "voxy$shutdownRenderer");
                 WARM_CACHE.remove(activeRenderer);
+                lastSyncedActiveRenderer = null;
+                lastSyncedGeneration = -1;
                 hasSystem = false;
             }
             else {
-                WARM_CACHE.touch(activeRenderer, currentGeneration);
-                evictOverflowOrStaleRenderers(activeRenderer, currentGeneration);
+                // Steady-state warm hit: avoid per-tick map/list allocations and reflection scans when the
+                // active renderer and Iris pipeline generation have not changed since the last sync.
+                if (activeRenderer != lastSyncedActiveRenderer || currentGeneration != lastSyncedGeneration) {
+                    WARM_CACHE.touch(activeRenderer, currentGeneration);
+                    evictOverflowOrStaleRenderers(activeRenderer, currentGeneration);
+                    lastSyncedActiveRenderer = activeRenderer;
+                    lastSyncedGeneration = currentGeneration;
+                }
                 if (attemptedCreateForRenderer != activeRenderer) {
                     attemptedCreateForRenderer = null;
                     attemptedCreateGeneration = -1;
@@ -376,7 +394,7 @@ public final class VoxyCompat {
         attemptedCreateForRenderer = activeRenderer;
         attemptedCreateGeneration = currentGeneration;
         evictOverflowOrStaleRenderers(activeRenderer, currentGeneration);
-        invokeNoArg(voxyCreateRendererMethod, activeRenderer, "voxy$createRenderer");
+        invokeRendererVoid(voxyCreateRendererHandle, activeRenderer, "voxy$createRenderer");
     }
 
     static boolean shouldCreateForActiveRenderer(
@@ -390,7 +408,7 @@ public final class VoxyCompat {
 
     private static void evictOverflowOrStaleRenderers(LevelRenderer activeRenderer, int currentGeneration) {
         resolveVoxyRendererMethods();
-        if (voxyGetRenderSystemMethod == null || voxyShutdownRendererMethod == null) {
+        if (voxyGetRenderSystemHandle == null || voxyShutdownRendererHandle == null) {
             return;
         }
         WARM_CACHE.evictForActive(
@@ -398,7 +416,7 @@ public final class VoxyCompat {
             collectKnownRenderers(),
             currentGeneration,
             VoxyCompat::hasVoxyRenderSystem,
-            lr -> invokeNoArg(voxyShutdownRendererMethod, lr, "voxy$shutdownRenderer")
+            lr -> invokeRendererVoid(voxyShutdownRendererHandle, lr, "voxy$shutdownRenderer")
         );
     }
 
@@ -537,15 +555,19 @@ public final class VoxyCompat {
         }
         voxyRendererMethodsResolved = true;
         try {
-            voxyGetRenderSystemMethod = LevelRenderer.class.getMethod("voxy$getRenderSystem");
-            voxyShutdownRendererMethod = LevelRenderer.class.getMethod("voxy$shutdownRenderer");
-            voxyCreateRendererMethod = LevelRenderer.class.getMethod("voxy$createRenderer");
+            MethodHandles.Lookup lookup = MethodHandles.publicLookup();
+            voxyGetRenderSystemHandle = lookup.unreflect(LevelRenderer.class.getMethod("voxy$getRenderSystem"))
+                .asType(MethodType.methodType(Object.class, LevelRenderer.class));
+            voxyShutdownRendererHandle = lookup.unreflect(LevelRenderer.class.getMethod("voxy$shutdownRenderer"))
+                .asType(MethodType.methodType(void.class, LevelRenderer.class));
+            voxyCreateRendererHandle = lookup.unreflect(LevelRenderer.class.getMethod("voxy$createRenderer"))
+                .asType(MethodType.methodType(void.class, LevelRenderer.class));
         }
         catch (Throwable t) {
             LOGGER.warn("Could not resolve Voxy IVoxyRenderSystemHolder methods on LevelRenderer", t);
-            voxyGetRenderSystemMethod = null;
-            voxyShutdownRendererMethod = null;
-            voxyCreateRendererMethod = null;
+            voxyGetRenderSystemHandle = null;
+            voxyShutdownRendererHandle = null;
+            voxyCreateRendererHandle = null;
         }
     }
 
@@ -554,19 +576,21 @@ public final class VoxyCompat {
             voxyInstanceMethodResolved = true;
             try {
                 Class<?> voxyCommon = Class.forName("me.cortex.voxy.commonImpl.VoxyCommon");
-                voxyGetInstanceMethod = voxyCommon.getMethod("getInstance");
+                voxyGetInstanceHandle = MethodHandles.publicLookup()
+                    .unreflect(voxyCommon.getMethod("getInstance"))
+                    .asType(MethodType.methodType(Object.class));
             }
             catch (Throwable t) {
                 LOGGER.debug("VoxyCommon.getInstance() unavailable: {}", t.toString());
-                voxyGetInstanceMethod = null;
+                voxyGetInstanceHandle = null;
             }
         }
-        if (voxyGetInstanceMethod == null) {
+        if (voxyGetInstanceHandle == null) {
             // Fail open on unexpected Voxy versions so creation is never permanently blocked.
             return true;
         }
         try {
-            return voxyGetInstanceMethod.invoke(null) != null;
+            return voxyGetInstanceHandle.invokeExact() != null;
         }
         catch (Throwable t) {
             LOGGER.debug("Failed to query VoxyCommon.getInstance(): {}", t.toString());
@@ -575,11 +599,11 @@ public final class VoxyCompat {
     }
 
     private static boolean hasVoxyRenderSystem(LevelRenderer renderer) {
-        if (voxyGetRenderSystemMethod == null) {
+        if (voxyGetRenderSystemHandle == null) {
             return false;
         }
         try {
-            return voxyGetRenderSystemMethod.invoke(renderer) != null;
+            return voxyGetRenderSystemHandle.invokeExact(renderer) != null;
         }
         catch (Throwable t) {
             LOGGER.warn("Failed to query voxy$getRenderSystem()", t);
@@ -587,9 +611,9 @@ public final class VoxyCompat {
         }
     }
 
-    private static void invokeNoArg(Method method, LevelRenderer renderer, String name) {
+    private static void invokeRendererVoid(MethodHandle handle, LevelRenderer renderer, String name) {
         try {
-            method.invoke(renderer);
+            handle.invokeExact(renderer);
         }
         catch (Throwable t) {
             LOGGER.warn("Failed to invoke {} on LevelRenderer", name, t);

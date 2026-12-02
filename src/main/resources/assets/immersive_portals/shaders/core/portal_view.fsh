@@ -1,16 +1,17 @@
 #version 330
 
 #moj_import <minecraft:dynamictransforms.glsl>
+#moj_import <minecraft:globals.glsl>
 
 // Draws the pre-rendered view of the portal destination.
-// The view was rendered with the same resolution and the same screen as the main view,
-// so it is sampled by the screen position of the fragment.
+// Sampled in normalized main-screen UV so full-resolution (100%) and optional scaled shader portal
+// targets map identically onto the portal pane.
 uniform sampler2D Sampler0;
 
 out vec4 fragColor;
 
 void main() {
-    vec2 uv = gl_FragCoord.xy / vec2(textureSize(Sampler0, 0));
+    vec2 uv = gl_FragCoord.xy / max(ScreenSize, vec2(1.0));
     // mirrored views are rendered with flipped x (winding), flip back
     if (ColorModulator.r < 0.0) {
         uv.x = 1.0 - uv.x;

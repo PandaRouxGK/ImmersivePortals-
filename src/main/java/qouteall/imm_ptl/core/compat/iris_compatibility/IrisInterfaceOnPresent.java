@@ -6,9 +6,13 @@
  */
 package qouteall.imm_ptl.core.compat.iris_compatibility;
 
+import com.mojang.blaze3d.pipeline.TextureTarget;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.shadows.ShadowRenderer;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.extract.LevelExtractor;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector4fc;
 import qouteall.imm_ptl.core.compat.iris_portal_view.IrisPortalClipping;
@@ -67,8 +71,15 @@ public class IrisInterfaceOnPresent extends IrisInterface.Invoker {
     }
 
     @Override
-    public Runnable beginPortalView(UUID portalId) {
-        return IrisViewPipelines.begin(portalId);
+    public @Nullable TextureTarget acquirePortalViewTarget(
+        UUID portalId, @Nullable ClientLevel destWorld, int width, int height, long currentFrame
+    ) {
+        return IrisViewPipelines.acquireTarget(portalId, destWorld, width, height, currentFrame);
+    }
+
+    @Override
+    public Runnable beginPortalView(UUID portalId, TextureTarget target, long currentFrame) {
+        return IrisViewPipelines.begin(portalId, target, currentFrame);
     }
 
     @Override
@@ -82,8 +93,10 @@ public class IrisInterfaceOnPresent extends IrisInterface.Invoker {
     }
 
     @Override
-    public boolean hasPortalViewPipeline(UUID portalId) {
-        return IrisViewPipelines.hasPipeline(portalId);
+    public boolean hasReusablePortalViewPipeline(
+        UUID portalId, @Nullable ClientLevel destWorld, long currentFrame
+    ) {
+        return IrisViewPipelines.hasReusablePipeline(portalId, destWorld, currentFrame);
     }
 
     @Override
@@ -92,8 +105,8 @@ public class IrisInterfaceOnPresent extends IrisInterface.Invoker {
     }
 
     @Override
-    public void releasePortalView(UUID portalId) {
-        IrisViewPipelines.release(portalId);
+    public void releaseDimensionPortalViews(ResourceKey<Level> dimension) {
+        IrisViewPipelines.releaseDimension(dimension);
     }
 
     @Override

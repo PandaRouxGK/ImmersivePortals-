@@ -189,6 +189,8 @@
   "text.autoconfig.immersive_portals.option.lagAttackProof.@Tooltip": "Rendering fewer portal content when lagging",
   "text.autoconfig.immersive_portals.option.compatibilityRenderMode": "Compatibility Render Mode",
   "text.autoconfig.immersive_portals.option.compatibilityRenderMode.@Tooltip": "This option should not be touched in normal cases.",
+  "text.autoconfig.immersive_portals.option.shaderPortalResolutionScale": "Shader Portal Resolution (%)",
+  "text.autoconfig.immersive_portals.option.shaderPortalResolutionScale.@Tooltip": "Render resolution percentage for portal interiors when Iris shaders are active (100 = full native sharpness; lower values reduce GPU load).",
   "text.autoconfig.immersive_portals.option.enableMirrorCreation": "Enable Mirror Creation",
   "text.autoconfig.immersive_portals.option.enableCrossPortalSound": "Enable Cross Portal Sound",
   "text.autoconfig.immersive_portals.option.pureMirror": "Pure Mirror",

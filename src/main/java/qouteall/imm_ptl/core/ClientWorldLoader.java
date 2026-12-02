@@ -76,6 +76,11 @@ public class ClientWorldLoader {
     // each dimension has its own particle engine
     public static final Map<ResourceKey<Level>, net.minecraft.client.particle.ParticleEngine> PARTICLE_ENGINE_MAP =
         new Object2ObjectOpenHashMap<>();
+    // O(1) reverse maps for MixinMinecraft.ip_setWorldRenderer (hot path on every withSwitchedWorld / crossing)
+    private static final Map<LevelRenderer, LevelExtractor> RENDERER_TO_EXTRACTOR =
+        new java.util.IdentityHashMap<>();
+    private static final Map<LevelRenderer, net.minecraft.client.particle.ParticleEngine> RENDERER_TO_PARTICLE_ENGINE =
+        new java.util.IdentityHashMap<>();
     public static final Map<ResourceKey<Level>, DimensionRenderHelper> RENDER_HELPER_MAP =
         new Object2ObjectOpenHashMap<>();
     
@@ -220,6 +225,8 @@ public class ClientWorldLoader {
         WORLD_RENDERER_MAP.clear();
         WORLD_EXTRACTOR_MAP.clear();
         PARTICLE_ENGINE_MAP.clear();
+        RENDERER_TO_EXTRACTOR.clear();
+        RENDERER_TO_PARTICLE_ENGINE.clear();
         
         disposeRenderHelpers();
         
@@ -252,6 +259,10 @@ public class ClientWorldLoader {
         WORLD_RENDERER_MAP.remove(dimension);
         WORLD_EXTRACTOR_MAP.remove(dimension);
         PARTICLE_ENGINE_MAP.remove(dimension);
+        if (worldRenderer != null) {
+            RENDERER_TO_EXTRACTOR.remove(worldRenderer);
+            RENDERER_TO_PARTICLE_ENGINE.remove(worldRenderer);
+        }
         
         Validate.isTrue(CLIENT.levelRenderer != worldRenderer);
         
@@ -384,6 +395,8 @@ public class ClientWorldLoader {
             WORLD_RENDERER_MAP.put(playerDimension, CLIENT.levelRenderer);
             WORLD_EXTRACTOR_MAP.put(playerDimension, CLIENT.levelExtractor);
             PARTICLE_ENGINE_MAP.put(playerDimension, CLIENT.particleEngine);
+            RENDERER_TO_EXTRACTOR.put(CLIENT.levelRenderer, CLIENT.levelExtractor);
+            RENDERER_TO_PARTICLE_ENGINE.put(CLIENT.levelRenderer, CLIENT.particleEngine);
             RENDER_HELPER_MAP.put(
                 CLIENT.level.dimension(),
                 new DimensionRenderHelper(CLIENT.level)
@@ -488,13 +501,14 @@ public class ClientWorldLoader {
             // and looks it up from there in LevelExtractor, so that field must point to the right renderer
             WORLD_RENDERER_MAP.put(dimension, worldRenderer);
             WORLD_EXTRACTOR_MAP.put(dimension, worldExtractor);
-            PARTICLE_ENGINE_MAP.put(
-                dimension,
+            net.minecraft.client.particle.ParticleEngine worldParticles =
                 new net.minecraft.client.particle.ParticleEngine(
                     newWorld,
                     ((qouteall.imm_ptl.core.mixin.client.particle.IEParticleEngineAccess) CLIENT.particleEngine).ip_getResources()
-                )
-            );
+                );
+            PARTICLE_ENGINE_MAP.put(dimension, worldParticles);
+            RENDERER_TO_EXTRACTOR.put(worldRenderer, worldExtractor);
+            RENDERER_TO_PARTICLE_ENGINE.put(worldRenderer, worldParticles);
             LevelExtractor finalWorldExtractor = worldExtractor;
             ClientLevel finalNewWorld = newWorld;
             withSwitchedLevelRenderer(worldRenderer, () -> {
@@ -630,6 +644,10 @@ public class ClientWorldLoader {
      * The LevelExtractor that belongs to the given renderer (they are created in pairs, one pair per dimension)
      */
     public static @Nullable LevelExtractor getExtractorOfRenderer(LevelRenderer renderer) {
+        LevelExtractor fast = RENDERER_TO_EXTRACTOR.get(renderer);
+        if (fast != null) {
+            return fast;
+        }
         for (Map.Entry<ResourceKey<Level>, LevelRenderer> entry : WORLD_RENDERER_MAP.entrySet()) {
             if (entry.getValue() == renderer) {
                 return WORLD_EXTRACTOR_MAP.get(entry.getKey());
@@ -639,6 +657,10 @@ public class ClientWorldLoader {
     }
     
     public static @Nullable net.minecraft.client.particle.ParticleEngine getParticleEngineOfRenderer(LevelRenderer renderer) {
+        net.minecraft.client.particle.ParticleEngine fast = RENDERER_TO_PARTICLE_ENGINE.get(renderer);
+        if (fast != null) {
+            return fast;
+        }
         for (Map.Entry<ResourceKey<Level>, LevelRenderer> entry : WORLD_RENDERER_MAP.entrySet()) {
             if (entry.getValue() == renderer) {
                 return PARTICLE_ENGINE_MAP.get(entry.getKey());

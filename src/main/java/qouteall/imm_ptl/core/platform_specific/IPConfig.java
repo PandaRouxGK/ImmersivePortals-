@@ -52,6 +52,10 @@ public class IPConfig implements ConfigData {
     @ConfigEntry.Category("client")
     @ConfigEntry.Gui.Tooltip
     public boolean compatibilityRenderMode = false;
+    @ConfigEntry.Category("client")
+    @ConfigEntry.BoundedDiscrete(min = 25, max = 100)
+    @ConfigEntry.Gui.Tooltip
+    public int shaderPortalResolutionScale = 100;
     
     // client invisible configs
     
@@ -158,6 +162,7 @@ public class IPConfig implements ConfigData {
         indirectLoadingRadiusCap = Mth.clamp(indirectLoadingRadiusCap, 1, 32);
         regularPortalLengthLimit = Mth.clamp(regularPortalLengthLimit, 3, 64);
         scaleLimit = Mth.clamp(scaleLimit, 8, 128);
+        shaderPortalResolutionScale = Mth.clamp(shaderPortalResolutionScale, 25, 100);
         if (netherPortalMode == null) {
             netherPortalMode = IPGlobal.NetherPortalMode.adaptive;
         }
@@ -204,6 +209,7 @@ public class IPConfig implements ConfigData {
         IPGlobal.maxNormalPortalRadius = Math.max(regularPortalLengthLimit / 2, 16);
         IPGlobal.chunkPacketDebug = chunkPacketDebug;
         IPGlobal.saveMemoryInBufferPack = saveMemoryInBufferPack;
+        IPGlobal.shaderPortalResolutionScale = shaderPortalResolutionScale;
         
         Helper.LOGGER.info("iPortal Config Applied");
     }
