@@ -11,9 +11,11 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.HolderGetter;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.RegistryOps;
+import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.BiomeManager;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -30,6 +32,7 @@ import org.jetbrains.annotations.NotNull;
 import qouteall.q_misc_util.Helper;
 
 import java.util.ArrayList;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
@@ -99,7 +102,15 @@ public class ErrorTerrainGenerator extends DelegatedChunkGenerator {
     }
     
     @Override
-    public @NotNull CompletableFuture<ChunkAccess> fillFromNoise(Blender blender, RandomState randomState, StructureManager structureManager, ChunkAccess chunkAccess) {
+    public @NotNull CompletableFuture<ChunkAccess> buildTerrain(
+        ChunkAccess chunkAccess,
+        Blender blender,
+        RandomState randomState,
+        StructureManager structureManager,
+        BiomeManager biomeManager,
+        WorldGenRegion worldGenRegion,
+        Set<Holder<Biome>> possibleBiomes
+    ) {
         LevelChunkSection[] sectionArray = chunkAccess.getSections();
         ArrayList<LevelChunkSection> locked = new ArrayList<>();
         for (LevelChunkSection chunkSection : sectionArray) {

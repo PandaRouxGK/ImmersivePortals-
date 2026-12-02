@@ -64,7 +64,7 @@ class IsometricProjectionTest {
     }
 
     @Test
-    void isometricMixinTargetsAndRegistrationMatchMc26_2Bytecode() throws Exception {
+    void isometricMixinTargetsAndRegistrationMatchMc26_3Bytecode() throws Exception {
         ClassNode grNode = readClassNode("net/minecraft/client/renderer/GameRenderer.class");
         boolean hasExtractCamera = false;
         boolean renderLevelCallsGetBuffer = false;
@@ -72,21 +72,21 @@ class IsometricProjectionTest {
 
         for (MethodNode m : grNode.methods) {
             if (m.name.equals("extractCamera")
-                && m.desc.equals("(Lnet/minecraft/client/DeltaTracker;FF)V")) {
+                && m.desc.equals("(Lnet/minecraft/client/DeltaTracker;F)V")) {
                 hasExtractCamera = true;
             }
             if (m.name.equals("renderLevel")
-                && m.desc.equals("(Lnet/minecraft/client/DeltaTracker;)V")) {
+                && m.desc.equals("()V")) {
                 for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
                     if (insn instanceof MethodInsnNode mi) {
                         if (mi.owner.equals("net/minecraft/client/renderer/ProjectionMatrixBuffer")
                             && mi.name.equals("getBuffer")
-                            && mi.desc.equals("(Lorg/joml/Matrix4f;)Lcom/mojang/blaze3d/buffers/GpuBufferSlice;")) {
+                            && mi.desc.equals("(Lorg/joml/Matrix4f;)Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;")) {
                             renderLevelCallsGetBuffer = true;
                         }
                         if (mi.owner.equals("com/mojang/blaze3d/systems/RenderSystem")
                             && mi.name.equals("setProjectionMatrix")
-                            && mi.desc.equals("(Lcom/mojang/blaze3d/buffers/GpuBufferSlice;Lcom/mojang/blaze3d/ProjectionType;)V")) {
+                            && mi.desc.equals("(Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Lcom/mojang/blaze3d/ProjectionType;)V")) {
                             renderLevelSetProjCalls++;
                         }
                     }

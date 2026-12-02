@@ -67,9 +67,9 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
             + "Lnet/irisshaders/iris/gl/buffer/ShaderStorageBufferHolder;)"
             + "Lme/cortex/voxy/client/iris/IrisVoxyRenderPipelineData;";
     private static final String LEVEL_RENDERER_RENDER_DESC =
-        "(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;Lnet/minecraft/client/DeltaTracker;Z"
-            + "Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lorg/joml/Matrix4fc;"
-            + "Lcom/mojang/blaze3d/buffers/GpuBufferSlice;Lorg/joml/Vector4f;Z)V";
+        "(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;Z"
+            + "Lnet/minecraft/client/renderer/state/level/CameraRenderState;"
+            + "Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Lorg/joml/Vector4f;ZZ)V";
     private static final String EC_IGNORES_CULLING_DESC =
         "(Lnet/minecraft/world/entity/Entity;)Z";
 
@@ -79,18 +79,19 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
         "(Lnet/irisshaders/iris/pipeline/WorldRenderingPipeline;Ljava/lang/String;Lnet/irisshaders/iris/pipeline/programs/ShaderKey;"
             + "Lnet/irisshaders/iris/shaderpack/programs/ProgramSource;Lnet/irisshaders/iris/shaderpack/loading/ProgramId;"
             + "Lnet/irisshaders/iris/gl/framebuffer/GlFramebuffer;Lnet/irisshaders/iris/gl/framebuffer/GlFramebuffer;"
-            + "Lnet/irisshaders/iris/gl/blending/AlphaTest;Lcom/mojang/blaze3d/vertex/VertexFormat;"
+            + "Lnet/irisshaders/iris/gl/blending/AlphaTest;Lcom/mojang/renderpearl/api/vertex/VertexFormat;"
             + "Lnet/irisshaders/iris/gl/state/ShaderAttributeInputs;Lnet/irisshaders/iris/uniforms/FrameUpdateNotifier;"
             + "Lnet/irisshaders/iris/pipeline/IrisRenderingPipeline;Ljava/util/function/Supplier;Lnet/irisshaders/iris/gl/state/FogMode;"
             + "ZZZZLnet/irisshaders/iris/uniforms/custom/CustomUniforms;Lnet/irisshaders/iris/pipeline/transform/Patch;)"
             + "Lnet/irisshaders/iris/pipeline/programs/ShaderSupplier;";
     private static final String PATCH_SODIUM_DESC =
         "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
-            + "Lnet/irisshaders/iris/gl/blending/AlphaTest;Lit/unimi/dsi/fastutil/objects/Object2ObjectMap;Z)Ljava/util/Map;";
+            + "Lnet/irisshaders/iris/gl/blending/AlphaTest;Lit/unimi/dsi/fastutil/objects/Object2ObjectMap;"
+            + "Ljava/util/Set;Z)Ljava/util/Map;";
     private static final String PATCH_VANILLA_DESC =
         "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
             + "Lnet/irisshaders/iris/gl/blending/AlphaTest;ZZZLnet/irisshaders/iris/gl/state/ShaderAttributeInputs;"
-            + "Lit/unimi/dsi/fastutil/objects/Object2ObjectMap;)Ljava/util/Map;";
+            + "Lit/unimi/dsi/fastutil/objects/Object2ObjectMap;Ljava/util/Set;)Ljava/util/Map;";
 
     private static Boolean irisSupported = null;
 
@@ -216,10 +217,7 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
                 case "MixinIrisLevelExtractor" -> matchesIrisLevelExtractor(node);
                 case "MixinIrisCommonUniforms" -> hasMethod(node, "addDynamicUniforms",
                     "(Lnet/irisshaders/iris/gl/uniform/DynamicUniformHolder;Lnet/irisshaders/iris/gl/state/FogMode;)V");
-                case "MixinIrisShaderCreator" -> invokes(node, "create", SHADER_CREATOR_CREATE_DESC,
-                    TRANSFORM_PATCHER, "patchSodium", PATCH_SODIUM_DESC)
-                    && invokes(node, "create", SHADER_CREATOR_CREATE_DESC,
-                    TRANSFORM_PATCHER, "patchVanilla", PATCH_VANILLA_DESC);
+                case "MixinIrisShaderCreator" -> matchesIrisShaderCreator(node);
                 case "MixinIrisHandRenderer" -> hasMethod(node, "canRender",
                     "(Lnet/minecraft/client/Camera;Lnet/minecraft/client/renderer/GameRenderer;)Z");
                 default -> false;
@@ -469,6 +467,17 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
         return hasField(node, "animations", FWA_ANIMATIONS_DESC)
             && hasMethod(node, "onBlockUpdate", FWA_ON_BLOCK_UPDATE_DESC)
             && hasMethod(node, "render", FWA_RENDER_DESC);
+    }
+
+    static boolean matchesIrisShaderCreator(ClassNode node) {
+        return invokes(node, "create", SHADER_CREATOR_CREATE_DESC,
+            TRANSFORM_PATCHER, "patchSodium", PATCH_SODIUM_DESC)
+            && invokes(node, "create", SHADER_CREATOR_CREATE_DESC,
+            TRANSFORM_PATCHER, "patchVanilla", PATCH_VANILLA_DESC);
+    }
+
+    static boolean matchesLevelRendererRender(ClassNode node) {
+        return hasMethod(node, "render", LEVEL_RENDERER_RENDER_DESC);
     }
 
     static boolean matchesIrisRenderingPipeline(ClassNode node) {

@@ -1,7 +1,7 @@
 package qouteall.imm_ptl.core.ducks;
 
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import net.minecraft.client.renderer.fog.FogRenderer;
 import org.joml.Matrix4f;
 

@@ -1,8 +1,8 @@
 package qouteall.imm_ptl.core.mixin.client.render;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuFence;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.commands.GpuFence;
 import net.minecraft.client.renderer.MappableRingBuffer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

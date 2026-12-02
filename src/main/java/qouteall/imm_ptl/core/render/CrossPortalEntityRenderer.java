@@ -314,7 +314,7 @@ public class CrossPortalEntityRenderer {
             }
             Quaternionf rotation = access.ip_getCrossPortalRotation();
             if (rotation != null) {
-                poseStack.mulPose(rotation);
+                poseStack.rotate(rotation);
             }
             float scale = access.ip_getCrossPortalScale();
             if (scale != 1.0f) {

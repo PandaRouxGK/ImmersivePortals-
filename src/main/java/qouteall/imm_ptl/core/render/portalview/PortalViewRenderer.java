@@ -1,25 +1,26 @@
 package qouteall.imm_ptl.core.render.portalview;
 
-import com.mojang.blaze3d.PrimitiveTopology;
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.ColorTargetState;
-import com.mojang.blaze3d.pipeline.DepthStencilState;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
-import com.mojang.blaze3d.platform.CompareOp;
-import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.AddressMode;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.GpuFormat;
-import com.mojang.blaze3d.textures.GpuSampler;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.DepthStencilState;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.textures.AddressMode;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.Camera;
@@ -190,16 +191,17 @@ public class PortalViewRenderer {
         }
         renderersUsed.clear();
     }
-    private static com.mojang.blaze3d.textures.GpuTextureView activeLightmap = null;
+    private static GpuTextureView activeLightmap = null;
     
-    public static com.mojang.blaze3d.textures.GpuTextureView getActiveLightmapOverride() {
+    public static GpuTextureView getActiveLightmapOverride() {
         return activeLightmap;
     }
 
     public static final RenderPipeline PORTAL_VIEW_PIPELINE = RenderPipeline.builder(
             net.minecraft.client.renderer.RenderPipelines.GLOBALS_SNIPPET
         )
-        .withBindGroupLayout(BindGroupLayouts.MATRICES_PROJECTION)
+        .withBindGroupLayout(BindGroupLayouts.PROJECTION)
+        .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
         .withBindGroupLayout(BindGroupLayouts.SAMPLER0)
         .withLocation(Identifier.fromNamespaceAndPath("immersive_portals", "pipeline/portal_view"))
         .withVertexShader(Identifier.fromNamespaceAndPath("immersive_portals", "core/portal_view"))
@@ -254,7 +256,8 @@ public class PortalViewRenderer {
     public static final RenderPipeline PORTAL_PLACEHOLDER_PIPELINE = RenderPipeline.builder(
             net.minecraft.client.renderer.RenderPipelines.GLOBALS_SNIPPET
         )
-        .withBindGroupLayout(BindGroupLayouts.MATRICES_PROJECTION)
+        .withBindGroupLayout(BindGroupLayouts.PROJECTION)
+        .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
         .withBindGroupLayout(BindGroupLayouts.SAMPLER0)
         .withLocation(Identifier.fromNamespaceAndPath("immersive_portals", "pipeline/portal_placeholder"))
         .withVertexShader(Identifier.fromNamespaceAndPath("immersive_portals", "core/portal_placeholder"))
@@ -299,7 +302,8 @@ public class PortalViewRenderer {
     public static final RenderPipeline PORTAL_END_PLACEHOLDER_PIPELINE = RenderPipeline.builder(
             net.minecraft.client.renderer.RenderPipelines.GLOBALS_SNIPPET
         )
-        .withBindGroupLayout(BindGroupLayouts.MATRICES_PROJECTION)
+        .withBindGroupLayout(BindGroupLayouts.PROJECTION)
+        .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
         .withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER1)
         .withLocation(Identifier.fromNamespaceAndPath("immersive_portals", "pipeline/portal_end_placeholder"))
         .withVertexShader(Identifier.fromNamespaceAndPath("immersive_portals", "core/portal_end_placeholder"))
@@ -456,7 +460,7 @@ public class PortalViewRenderer {
             try (meshData) {
                 int vertexCount = meshData.drawState().vertexCount();
                 GpuBuffer vertexBuffer = RenderSystem.getDevice().createBuffer(
-                    () -> "Portal end placeholder mesh", com.mojang.blaze3d.buffers.GpuBuffer.USAGE_VERTEX, meshData.vertexBuffer()
+                    () -> "Portal end placeholder mesh", GpuBuffer.USAGE_VERTEX, meshData.vertexBuffer()
                 );
                 buffersToClose.add(vertexBuffer);
                 RenderSystem.AutoStorageIndexBuffer indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.TRIANGLES);
@@ -468,11 +472,11 @@ public class PortalViewRenderer {
                     () -> "Portal end placeholder", mainTarget.getColorTextureView(), Optional.empty(),
                     mainTarget.getDepthTextureView(), OptionalDouble.empty()
                 )) {
-                    renderPass.setPipeline(PORTAL_END_PLACEHOLDER_PIPELINE);
+                    renderPass.setPipeline(RenderSystem.getCompiledPipeline(PORTAL_END_PLACEHOLDER_PIPELINE));
                     RenderSystem.bindDefaultUniforms(renderPass);
                     renderPass.setUniform("DynamicTransforms", dynamicTransform);
-                    renderPass.bindTexture("Sampler0", sky.getTextureView(), sky.getSampler());
-                    renderPass.bindTexture("Sampler1", stars.getTextureView(), stars.getSampler());
+                    renderPass.setUniform("Sampler0", sky.getTextureView(), sky.getSampler());
+                    renderPass.setUniform("Sampler1", stars.getTextureView(), stars.getSampler());
                     renderPass.setVertexBuffer(0, vertexBuffer.slice());
                     renderPass.setIndexBuffer(indexBuffer, indices.type());
                     renderPass.drawIndexed(vertexCount, 1, 0, 0, 0);
@@ -491,7 +495,8 @@ public class PortalViewRenderer {
     public static final RenderPipeline PORTAL_OVERLAY_PIPELINE = RenderPipeline.builder(
             net.minecraft.client.renderer.RenderPipelines.GLOBALS_SNIPPET
         )
-        .withBindGroupLayout(BindGroupLayouts.MATRICES_PROJECTION)
+        .withBindGroupLayout(BindGroupLayouts.PROJECTION)
+        .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
         .withBindGroupLayout(BindGroupLayouts.SAMPLER0)
         .withLocation(Identifier.fromNamespaceAndPath("immersive_portals", "pipeline/portal_overlay"))
         .withVertexShader(Identifier.fromNamespaceAndPath("immersive_portals", "core/portal_placeholder"))
@@ -568,7 +573,7 @@ public class PortalViewRenderer {
             try (meshData) {
                 int vertexCount = meshData.drawState().vertexCount();
                 GpuBuffer vertexBuffer = RenderSystem.getDevice().createBuffer(
-                    () -> "Portal overlay mesh", com.mojang.blaze3d.buffers.GpuBuffer.USAGE_VERTEX, meshData.vertexBuffer()
+                    () -> "Portal overlay mesh", GpuBuffer.USAGE_VERTEX, meshData.vertexBuffer()
                 );
                 buffersToClose.add(vertexBuffer);
                 RenderSystem.AutoStorageIndexBuffer indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.TRIANGLES);
@@ -580,10 +585,10 @@ public class PortalViewRenderer {
                     () -> "Portal overlay", mainTarget.getColorTextureView(), Optional.empty(),
                     mainTarget.getDepthTextureView(), OptionalDouble.empty()
                 )) {
-                    renderPass.setPipeline(PORTAL_OVERLAY_PIPELINE);
+                    renderPass.setPipeline(RenderSystem.getCompiledPipeline(PORTAL_OVERLAY_PIPELINE));
                     RenderSystem.bindDefaultUniforms(renderPass);
                     renderPass.setUniform("DynamicTransforms", dynamicTransform);
-                    renderPass.bindTexture("Sampler0", texture.getTextureView(), placeholderSampler);
+                    renderPass.setUniform("Sampler0", texture.getTextureView(), placeholderSampler);
                     renderPass.setVertexBuffer(0, vertexBuffer.slice());
                     renderPass.setIndexBuffer(indexBuffer, indices.type());
                     renderPass.drawIndexed(vertexCount, 1, 0, 0, 0);
@@ -787,7 +792,7 @@ public class PortalViewRenderer {
             }
             target.destroyBuffers();
         }
-        return new TextureTarget("Portal view", width, height, true, GpuFormat.RGBA8_UNORM);
+        return new TextureTarget("Portal view", width, height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
     }
 
     /**
@@ -1151,7 +1156,7 @@ public class PortalViewRenderer {
                 // The main view multiplies hurt tilt, view bobbing and the portal/nausea spin into its projection. The pane is
                 // drawn in the main view, so the destination needs the same, or its content swims against the frame while walking.
                 CameraRenderState mainCameraState = gameRenderer.gameRenderState().levelRenderState.cameraRenderState;
-                camera.extractRenderState(mainCameraState, camera.getCameraEntityPartialTicks(deltaTracker));
+                camera.extractRenderState(mainCameraState, deltaTracker);
                 if (irisView) {
                     // With shaders on, Iris moves bobbing/spin from the projection into the model-view
                     // (MixinModelViewBobbing: modelView.mulLocal(bobStack)) so the pack sees a plain projection. Do the
@@ -1355,7 +1360,6 @@ public class PortalViewRenderer {
         pendingNormalProjection = normalProjection;
 
         float partialTick = deltaTracker.getGameTimeDeltaPartialTick(false);
-        float cameraEntityPartialTicks = camera.getCameraEntityPartialTicks(deltaTracker);
 
         // Fill both the shared levelRenderState.cameraRenderState (read synchronously during render by
         // submitFeatures / prepareChunkRenders / addCloudsPass) and a dedicated unshared snapshot passed
@@ -1372,7 +1376,7 @@ public class PortalViewRenderer {
         );
 
         CameraRenderState cameraState = gameRenderer.gameRenderState().levelRenderState.cameraRenderState;
-        camera.extractRenderState(cameraState, cameraEntityPartialTicks);
+        camera.extractRenderState(cameraState, deltaTracker);
         // cave/occlusion culling assumes the camera is in open space. The virtual camera of a portal can be
         // inside terrain relative to the destination, which culls the terrain wrongly (sky visible through ground)
         cameraState.smartCull = smartCull;
@@ -1385,7 +1389,7 @@ public class PortalViewRenderer {
         cameraState.fogData = fogData;
 
         CameraRenderState viewCameraState = new CameraRenderState();
-        camera.extractRenderState(viewCameraState, cameraEntityPartialTicks);
+        camera.extractRenderState(viewCameraState, deltaTracker);
         viewCameraState.smartCull = smartCull;
         viewCameraState.pos = cameraPos;
         viewCameraState.blockPos = immutableBlockPos;
@@ -1486,8 +1490,8 @@ public class PortalViewRenderer {
             }
             destRenderer.render(
                 ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_getResourcePool(),
-                deltaTracker, false, viewCameraState, viewCameraState.viewRotationMatrix,
-                terrainFog, viewCameraState.fogData.color, true
+                false, viewCameraState,
+                terrainFog, viewCameraState.fogData.color, true, false
             );
         }
         finally {
@@ -1614,7 +1618,7 @@ public class PortalViewRenderer {
             try (meshData) {
                 int vertexCount = meshData.drawState().vertexCount();
                 GpuBuffer vertexBuffer = RenderSystem.getDevice().createBuffer(
-                    () -> "Portal placeholder mesh", com.mojang.blaze3d.buffers.GpuBuffer.USAGE_VERTEX, meshData.vertexBuffer()
+                    () -> "Portal placeholder mesh", GpuBuffer.USAGE_VERTEX, meshData.vertexBuffer()
                 );
                 buffersToClose.add(vertexBuffer);
 
@@ -1629,10 +1633,10 @@ public class PortalViewRenderer {
                     () -> "Portal placeholder", mainTarget.getColorTextureView(), Optional.empty(),
                     mainTarget.getDepthTextureView(), OptionalDouble.empty()
                 )) {
-                    renderPass.setPipeline(PORTAL_PLACEHOLDER_PIPELINE);
+                    renderPass.setPipeline(RenderSystem.getCompiledPipeline(PORTAL_PLACEHOLDER_PIPELINE));
                     RenderSystem.bindDefaultUniforms(renderPass);
                     renderPass.setUniform("DynamicTransforms", dynamicTransform);
-                    renderPass.bindTexture("Sampler0", texture.getTextureView(), placeholderSampler);
+                    renderPass.setUniform("Sampler0", texture.getTextureView(), placeholderSampler);
                     renderPass.setVertexBuffer(0, vertexBuffer.slice());
                     renderPass.setIndexBuffer(indexBuffer, indices.type());
                     renderPass.drawIndexed(vertexCount, 1, 0, 0, 0);
@@ -1747,7 +1751,7 @@ public class PortalViewRenderer {
             try (meshData) {
                 int vertexCount = meshData.drawState().vertexCount();
                 GpuBuffer vertexBuffer = RenderSystem.getDevice().createBuffer(
-                    () -> "Portal view mesh", com.mojang.blaze3d.buffers.GpuBuffer.USAGE_VERTEX, meshData.vertexBuffer()
+                    () -> "Portal view mesh", GpuBuffer.USAGE_VERTEX, meshData.vertexBuffer()
                 );
                 buffersToClose.add(vertexBuffer);
 
@@ -1762,10 +1766,10 @@ public class PortalViewRenderer {
                     () -> "Portal view", mainTarget.getColorTextureView(), Optional.empty(),
                     mainTarget.getDepthTextureView(), OptionalDouble.empty()
                 )) {
-                    renderPass.setPipeline(PORTAL_VIEW_PIPELINE);
+                    renderPass.setPipeline(RenderSystem.getCompiledPipeline(PORTAL_VIEW_PIPELINE));
                     RenderSystem.bindDefaultUniforms(renderPass);
                     renderPass.setUniform("DynamicTransforms", dynamicTransform);
-                    renderPass.bindTexture("Sampler0", view.target.getColorTextureView(), viewSampler);
+                    renderPass.setUniform("Sampler0", view.target.getColorTextureView(), viewSampler);
                     renderPass.setVertexBuffer(0, vertexBuffer.slice());
                     renderPass.setIndexBuffer(indexBuffer, indices.type());
                     renderPass.drawIndexed(vertexCount, 1, 0, 0, 0);
