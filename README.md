@@ -1,6 +1,6 @@
 # Immersive Portals Continued
 
-> **This is the most up-to-date, actively maintained fork of Immersive Portals**, rebuilt for modern Minecraft (**26.2+**) and the Blaze3D rendering pipeline by **TIGXR Labs**.
+> **This is the most up-to-date, actively maintained fork of Immersive Portals**, rebuilt for modern Minecraft (**26.2+**).
 
 See through portals, walk across dimensions with zero loading screens, and build non-Euclidean spaces — with full support for modern Fabric, Sodium, and Iris shaders.
 
