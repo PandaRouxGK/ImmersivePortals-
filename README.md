@@ -11,14 +11,13 @@ See through portals, walk across dimensions with zero loading screens, and build
 ## Links
 
 - **GitHub:** https://github.com/TIGXR/ImmersivePortals-
-- **Wiki:** https://labs.tigxr.com/ImmersivePortals
+- **Wiki:** Coming soon (meanwhile, see the [original Immersive Portals Wiki](https://qouteall.fun/immptl/wiki/))
 - **Discord (Support, Releases & Bug Reports):** https://discord.gg/yeWGuBqxcw
 - **Patreon (Support TIGXR Labs):** https://www.patreon.com/c/TIGXRLabs
-- **Website:** https://tigxr.com
 
 > Additional Minecraft versions and mod loaders will be supported if there is enough demand.
 
-## What's New in the TIGXR Labs 26.2 Port
+## What's New in 26.2
 
 - **Blaze3D Portal Renderer:** Rebuilt from the ground up for Minecraft 26.2's Reverse-Z projection and Blaze3D framebuffer pipeline, with oblique near-plane clipping and nested portal/mirror rendering.
 - **Modern Shader & Mod Compatibility:** First-class compatibility with **Sodium 0.9.x**, **Iris 1.11.x** (pooled per-dimension shader pipelines & shaderpack support), **Voxy**, **Euphoria Patcher**, **EntityCulling**, **Litematica**, **Fancy World Animations**, and **Sound Physics Remastered**.
