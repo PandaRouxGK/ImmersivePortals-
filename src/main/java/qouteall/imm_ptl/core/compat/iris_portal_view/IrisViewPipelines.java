@@ -10,8 +10,8 @@
  */
 package qouteall.imm_ptl.core.compat.iris_portal_view;
 
-import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.renderpearl.api.GpuFormat;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.pipeline.PipelineManager;
@@ -275,7 +275,7 @@ public final class IrisViewPipelines {
         if (existing != null) {
             existing.destroyBuffers();
         }
-        return new TextureTarget("Portal view (Iris)", width, height, true, GpuFormat.RGBA8_UNORM);
+        return new TextureTarget("Portal view (Iris)", width, height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
     }
 
     /**

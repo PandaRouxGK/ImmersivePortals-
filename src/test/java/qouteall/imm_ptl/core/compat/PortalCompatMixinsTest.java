@@ -542,6 +542,93 @@ class PortalCompatMixinsTest {
         assertNotNull(findMethod(irisExtractorMixin, "ip_recordIrisSettingsAfterSetLevel"));
     }
 
+    @Test
+    void matchesLiveMinecraft26_3ContractsAndRenderPearlShaders() throws IOException {
+        assertTrue(
+            IPCompatMixinPlugin.matchesIrisLevelExtractor(
+                readClassNode("net/minecraft/client/renderer/extract/LevelExtractor.class")
+            ),
+            "IPCompatMixinPlugin.matchesIrisLevelExtractor must match live MC 26.3 LevelExtractor"
+        );
+        assertTrue(
+            IPCompatMixinPlugin.matchesLevelRendererRender(
+                readClassNode("net/minecraft/client/renderer/LevelRenderer.class")
+            ),
+            "IPCompatMixinPlugin.matchesLevelRendererRender must match live MC 26.3 LevelRenderer.render"
+        );
+
+        // Verify Iris 1.11.7+26.3 ShaderCreator contract (RenderPearl VertexFormat + Set textureOverrides)
+        String createDesc26_3 =
+            "(Lnet/irisshaders/iris/pipeline/WorldRenderingPipeline;Ljava/lang/String;Lnet/irisshaders/iris/pipeline/programs/ShaderKey;"
+                + "Lnet/irisshaders/iris/shaderpack/programs/ProgramSource;Lnet/irisshaders/iris/shaderpack/loading/ProgramId;"
+                + "Lnet/irisshaders/iris/gl/framebuffer/GlFramebuffer;Lnet/irisshaders/iris/gl/framebuffer/GlFramebuffer;"
+                + "Lnet/irisshaders/iris/gl/blending/AlphaTest;Lcom/mojang/renderpearl/api/vertex/VertexFormat;"
+                + "Lnet/irisshaders/iris/gl/state/ShaderAttributeInputs;Lnet/irisshaders/iris/uniforms/FrameUpdateNotifier;"
+                + "Lnet/irisshaders/iris/pipeline/IrisRenderingPipeline;Ljava/util/function/Supplier;Lnet/irisshaders/iris/gl/state/FogMode;"
+                + "ZZZZLnet/irisshaders/iris/uniforms/custom/CustomUniforms;Lnet/irisshaders/iris/pipeline/transform/Patch;)"
+                + "Lnet/irisshaders/iris/pipeline/programs/ShaderSupplier;";
+        ClassNode shaderCreator = new ClassNode();
+        assertFalse(IPCompatMixinPlugin.matchesIrisShaderCreator(shaderCreator));
+        MethodNode createMethod = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "create", createDesc26_3, null, null);
+        createMethod.instructions.add(new MethodInsnNode(
+            Opcodes.INVOKESTATIC,
+            "net/irisshaders/iris/pipeline/transform/TransformPatcher",
+            "patchSodium",
+            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
+                + "Lnet/irisshaders/iris/gl/blending/AlphaTest;Lit/unimi/dsi/fastutil/objects/Object2ObjectMap;Ljava/util/Set;Z)Ljava/util/Map;",
+            false
+        ));
+        createMethod.instructions.add(new MethodInsnNode(
+            Opcodes.INVOKESTATIC,
+            "net/irisshaders/iris/pipeline/transform/TransformPatcher",
+            "patchVanilla",
+            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
+                + "Lnet/irisshaders/iris/gl/blending/AlphaTest;ZZZLnet/irisshaders/iris/gl/state/ShaderAttributeInputs;"
+                + "Lit/unimi/dsi/fastutil/objects/Object2ObjectMap;Ljava/util/Set;)Ljava/util/Map;",
+            false
+        ));
+        shaderCreator.methods.add(createMethod);
+        assertTrue(IPCompatMixinPlugin.matchesIrisShaderCreator(shaderCreator));
+
+        // MC 26.3 moved getViewBlockingState to LevelExtractor and InterpolationHandler became an interface
+        ClassNode levelExtractor = readClassNode("net/minecraft/client/renderer/extract/LevelExtractor.class");
+        assertTrue(
+            levelExtractor.methods.stream().anyMatch(
+                m -> m.name.equals("getViewBlockingState")
+                    && m.desc.equals("(Lnet/minecraft/client/player/LocalPlayer;Lnet/minecraft/client/renderer/culling/Frustum;)Lnet/minecraft/world/level/block/state/BlockState;")
+            ),
+            "LevelExtractor.getViewBlockingState(LocalPlayer, Frustum) must exist in MC 26.3"
+        );
+        ClassNode interpHandler = readClassNode("net/minecraft/world/entity/AbstractInterpolationHandler.class");
+        assertTrue(
+            interpHandler.methods.stream().anyMatch(
+                m -> m.name.equals("interpolateTo")
+                    && m.desc.equals("(Lnet/minecraft/world/entity/PositionPath;FF)V")
+            ),
+            "AbstractInterpolationHandler.interpolateTo(PositionPath, float, float) must exist in MC 26.3"
+        );
+
+        // Verify all 7 Immersive Portals core shaders conform to MC 26.3 RenderPearl GLSL syntax
+        for (String shader : List.of(
+            "assets/immersive_portals/shaders/core/portal_view.vsh",
+            "assets/immersive_portals/shaders/core/portal_view.fsh",
+            "assets/immersive_portals/shaders/core/portal_placeholder.vsh",
+            "assets/immersive_portals/shaders/core/portal_placeholder.fsh",
+            "assets/immersive_portals/shaders/core/portal_end_placeholder.vsh",
+            "assets/immersive_portals/shaders/core/portal_end_placeholder.fsh",
+            "assets/immersive_portals/shaders/core/portal_overlay.fsh"
+        )) {
+            try (InputStream in = PortalCompatMixinsTest.class.getClassLoader().getResourceAsStream(shader)) {
+                assertNotNull(in, "Missing core shader resource: " + shader);
+                String src = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                assertFalse(src.contains("#moj_import"), "Legacy #moj_import found in " + shader);
+                assertTrue(src.contains("#include <minecraft:"), "Expected MC 26.3 #include in " + shader);
+                assertTrue(src.contains("GL_ARB_separate_shader_objects"), "Expected separate_shader_objects extension in " + shader);
+                assertTrue(src.contains("layout(location = 0)"), "Expected explicit layout(location = 0) in " + shader);
+            }
+        }
+    }
+
     private static ClassNode readClassNode(String resourcePath) throws IOException {
         try (InputStream in = PortalCompatMixinsTest.class.getClassLoader().getResourceAsStream(resourcePath)) {
             assertNotNull(in, "Compiled class not found: " + resourcePath);

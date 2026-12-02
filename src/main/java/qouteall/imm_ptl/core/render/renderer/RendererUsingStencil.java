@@ -1,7 +1,7 @@
 package qouteall.imm_ptl.core.render.renderer;
 
 import net.minecraft.util.profiling.Profiler;
-import com.mojang.blaze3d.opengl.GlStateManager;
+import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;

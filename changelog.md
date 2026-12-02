@@ -1,3 +1,10 @@
+26.3.0-beta.1
+
+- Ported Immersive Portals (with bundled DimLib `1.2.0+mc26.3`) to Minecraft 26.3 (Fabric Loader `0.20.1`, Fabric API `0.168.0+26.3`, Sodium `0.9.3`, Iris `1.11.7`, Cloth Config `26.3.161`, Mod Menu `21.0.2`).
+- Migrated portal rendering, dynamic ring-buffer growth (`FrontendCommandEncoder` / `MappableRingBuffer`), Reverse-Z isometric view, and all 7 custom core GLSL shaders (`#include` + explicit `layout(location = ...)`) to MC 26.3's RenderPearl API (`com.mojang.renderpearl.*`, `CompiledRenderPipeline`, `BindGroupLayouts.PROJECTION` + `DYNAMIC_TRANSFORMS`, `GpuFormat.D32_FLOAT` `TextureTarget`s).
+- Updated MC 26.3 renderer, chunk, entity, interaction, and worldgen hooks (`GameRenderer.renderLevel`/`render3dHud`/`extractCamera`, `LevelRenderer.render`/`addMainPass`, `LevelExtractor.getViewBlockingState`, `AbstractInterpolationHandler`, `ClientChunkCache.replaceWithPacketData`, `ServerboundUseItemOnPacket`/`ClientboundLevelChunkWithLightPacket` records, `ChunkGenerator.buildTerrain`, `BiomeSource.createResolver`, `PoseStack.rotate`, `ConfirmLinkScreen.confirmLinkNow`, `VertexConsumer.setUv3`).
+- Updated Iris `1.11.7+26.3` shader clipping mixin (`MixinIrisShaderCreator`) and `IPCompatMixinPlugin` bytecode contract guards for `TransformPatcher.patchSodium`/`patchVanilla` `textureOverrides` and MC 26.3 `LevelRenderer.render`.
+
 26.2.0-beta.1
 
 - Restored Isometric View for Minecraft 26.2's Blaze3D Reverse-Z projection.

@@ -14,11 +14,13 @@ import net.minecraft.resources.RegistryOps;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.tags.TagKey;
 import net.minecraft.util.thread.BlockableEventLoop;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeGenerationSettings;
+import net.minecraft.world.level.biome.BiomeManager;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.FeatureSorter;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSource;
@@ -29,23 +31,23 @@ import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
 import net.minecraft.world.level.chunk.LightChunkGetter;
 import net.minecraft.world.level.entity.ChunkStatusUpdateListener;
-import net.minecraft.world.level.levelgen.DensityFunction;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.blending.Blender;
+import net.minecraft.world.level.levelgen.densityfunction.DensityFunction;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 import net.minecraft.world.level.levelgen.synth.NormalNoise;
 import net.minecraft.world.level.storage.LevelStorageSource;
 import org.jetbrains.annotations.NotNull;
-import qouteall.imm_ptl.peripheral.mixin.common.alternate_dimension.IEChunkAccess_AlternateDim;
 import qouteall.imm_ptl.peripheral.mixin.common.alternate_dimension.IEChunkGenerator_AlternateDim;
 import qouteall.imm_ptl.peripheral.mixin.common.alternate_dimension.IENoiseRouterData;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.function.Supplier;
@@ -74,7 +76,7 @@ public class NormalSkylandGenerator extends NoiseBasedChunkGenerator {
     
     private final HolderGetter<Biome> biomeHolderGetter;
     private final HolderGetter<DensityFunction> densityFunctionHolderGetter;
-    private final HolderGetter<NormalNoise.NoiseParameters> noiseParametersHolderGetter;
+    private final HolderGetter<NormalNoise> noiseParametersHolderGetter;
     private final long seed;
     
     public NormalSkylandGenerator(
@@ -85,7 +87,7 @@ public class NormalSkylandGenerator extends NoiseBasedChunkGenerator {
         
         HolderGetter<Biome> biomeHolderGetter,
         HolderGetter<DensityFunction> densityFunctionHolderGetter,
-        HolderGetter<NormalNoise.NoiseParameters> noiseParametersHolderGetter,
+        HolderGetter<NormalNoise> noiseParametersHolderGetter,
         long seed
     ) {
         super(biomeSource, noiseGeneratorSettings);
@@ -97,16 +99,16 @@ public class NormalSkylandGenerator extends NoiseBasedChunkGenerator {
         this.seed = seed;
         
         this.delegatedRandomState = RandomState.create(
-            (delegate.generatorSettings().value()),
-            ((HolderLookup.RegistryLookup<NormalNoise.NoiseParameters>) noiseParametersHolderGetter),
-            seed
+            noiseParametersHolderGetter,
+            seed,
+            delegate.generatorSettings().value()
         );
     }
     
     public static NormalSkylandGenerator create(
         HolderGetter<Biome> biomeHolderGetter,
         HolderGetter<DensityFunction> densityFunctionHolderGetter,
-        HolderGetter<NormalNoise.NoiseParameters> noiseParametersHolderGetter,
+        HolderGetter<NormalNoise> noiseParametersHolderGetter,
         HolderGetter<NoiseGeneratorSettings> noiseGeneratorSettingsHolderGetter,
         HolderGetter<MultiNoiseBiomeSourceParameterList> biomeParamListLookup,
         long seed
@@ -129,15 +131,15 @@ public class NormalSkylandGenerator extends NoiseBasedChunkGenerator {
             intrinsicSkylandNGS.noiseSettings(),
             intrinsicSkylandNGS.defaultBlock(),
             intrinsicSkylandNGS.defaultFluid(),
-            // 26.2: vanilla removed noNewCaves; the vanilla floating_islands router is already end-like, so it is used as is
+            // 26.2+: vanilla removed noNewCaves; the vanilla floating_islands router is already end-like, so it is used as is
             intrinsicSkylandNGS.noiseRouter(),
-            intrinsicSkylandNGS.surfaceRule(),
+            intrinsicSkylandNGS.materialRule(),
             intrinsicSkylandNGS.spawnTarget(),
             0, // overwrite seaLevel
             intrinsicSkylandNGS.disableMobGeneration(),
-            intrinsicSkylandNGS.aquifersEnabled(),
-            intrinsicSkylandNGS.oreVeinsEnabled(),
-            intrinsicSkylandNGS.useLegacyRandomSource()
+            intrinsicSkylandNGS.aquifers(),
+            intrinsicSkylandNGS.useLegacyRandomSource(),
+            intrinsicSkylandNGS.debugFunctions()
         );
         
         NoiseBasedChunkGenerator skylandGenerator = new NoiseBasedChunkGenerator(
@@ -181,18 +183,18 @@ public class NormalSkylandGenerator extends NoiseBasedChunkGenerator {
     }
     
     @Override
-    public CompletableFuture<ChunkAccess> fillFromNoise(
-        Blender blender, RandomState pRandomState,
-        StructureManager structureManager, ChunkAccess chunkAccess
+    public CompletableFuture<ChunkAccess> buildTerrain(
+        ChunkAccess chunkAccess,
+        Blender blender,
+        RandomState randomState,
+        StructureManager structureManager,
+        BiomeManager biomeManager,
+        WorldGenRegion worldGenRegion,
+        Set<Holder<Biome>> possibleBiomes
     ) {
-        ((IEChunkAccess_AlternateDim) chunkAccess).ip_setNoiseChunk(null);
-        
-        return delegate.fillFromNoise(
-            blender, delegatedRandomState, structureManager, chunkAccess
-        ).thenApply(c -> {
-            ((IEChunkAccess_AlternateDim) c).ip_setNoiseChunk(null);
-            return c;
-        });
+        return delegate.buildTerrain(
+            chunkAccess, blender, delegatedRandomState, structureManager, biomeManager, worldGenRegion, possibleBiomes
+        );
     }
     
     @Override

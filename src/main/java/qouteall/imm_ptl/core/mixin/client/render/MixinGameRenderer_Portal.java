@@ -1,9 +1,10 @@
 package qouteall.imm_ptl.core.mixin.client.render;
 
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.resource.CrossFrameResourcePool;
 import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
@@ -181,25 +182,28 @@ public abstract class MixinGameRenderer_Portal implements IEGameRendererPortal {
         }
     }
 
-    // Around the main LevelRenderer.render (anchored on the profiler sections, not on the render call, which Iris wraps
-    // with a WrapOperation): with a shader pack Iris' final pass overwrites the main target at the end of
-    // LevelRenderer.render, so the portal panes are drawn after it. require = 0: if missing, the panes stay in the
-    // level's frame graph (PortalViewRenderer.shouldAddViewPass).
+    // Around the main LevelRenderer.render (anchored on the profiler section before render and on render3dHud right
+    // after it, not on the render call itself which Iris wraps with a WrapOperation): with a shader pack Iris' final
+    // pass overwrites the main target at the end of LevelRenderer.render, so the portal panes are drawn after it.
+    // require = 0: if missing, the panes stay in the level's frame graph (PortalViewRenderer.shouldAddViewPass).
     @Inject(
         method = "renderLevel",
         at = @At(value = "INVOKE_STRING", target = "Lnet/minecraft/util/profiling/ProfilerFiller;popPush(Ljava/lang/String;)V", args = "ldc=level"),
         require = 0
     )
-    private void ip_beforeMainLevelRender(DeltaTracker deltaTracker, CallbackInfo ci) {
+    private void ip_beforeMainLevelRender(CallbackInfo ci) {
         PortalViewRenderer.onBeforeMainLevelRender();
     }
 
     @Inject(
         method = "renderLevel",
-        at = @At(value = "INVOKE_STRING", target = "Lnet/minecraft/util/profiling/ProfilerFiller;popPush(Ljava/lang/String;)V", args = "ldc=hand"),
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/GameRenderer;render3dHud(Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lnet/minecraft/client/renderer/state/level/PlayerRenderState;Lnet/minecraft/client/renderer/state/OptionsRenderState;Z)V"
+        ),
         require = 0
     )
-    private void ip_afterMainLevelRender(DeltaTracker deltaTracker, CallbackInfo ci) {
+    private void ip_afterMainLevelRender(CallbackInfo ci) {
         PortalViewRenderer.onAfterMainLevelRender((GameRenderer) (Object) this);
     }
 
@@ -262,8 +266,8 @@ public abstract class MixinGameRenderer_Portal implements IEGameRendererPortal {
     
     // sample the lightmap of the dimension that is being rendered into a portal view
     @Inject(method = "lightmap", at = @At("HEAD"), cancellable = true)
-    private void ip_overrideLightmap(CallbackInfoReturnable<com.mojang.blaze3d.textures.GpuTextureView> cir) {
-        com.mojang.blaze3d.textures.GpuTextureView override = PortalViewRenderer.getActiveLightmapOverride();
+    private void ip_overrideLightmap(CallbackInfoReturnable<GpuTextureView> cir) {
+        GpuTextureView override = PortalViewRenderer.getActiveLightmapOverride();
         if (override != null) {
             cir.setReturnValue(override);
         }
@@ -279,7 +283,7 @@ public abstract class MixinGameRenderer_Portal implements IEGameRendererPortal {
             targetHeight > 0 ? targetHeight : state.windowRenderState.height,
             state.optionsRenderState.glintStrength,
             minecraft.level == null ? 0L : minecraft.level.getGameTime(),
-            deltaTracker,
+            deltaTracker.getGameTimeDeltaPartialTick(false),
             state.optionsRenderState.menuBackgroundBlurriness,
             cameraPos,
             state.optionsRenderState.textureFiltering == net.minecraft.client.TextureFilteringMethod.RGSS

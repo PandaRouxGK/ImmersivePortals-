@@ -312,8 +312,8 @@ class DynamicRingBufferTest {
         for (FieldNode f : ringNode.fields) {
             ringFields.put(f.name, f.desc);
         }
-        assertEquals("[Lcom/mojang/blaze3d/buffers/GpuBuffer;", ringFields.get("buffers"));
-        assertEquals("[Lcom/mojang/blaze3d/buffers/GpuFence;", ringFields.get("fences"));
+        assertEquals("[Lcom/mojang/renderpearl/api/buffers/GpuBuffer;", ringFields.get("buffers"));
+        assertEquals("[Lcom/mojang/renderpearl/api/commands/GpuFence;", ringFields.get("fences"));
         assertEquals("I", ringFields.get("size"));
         assertEquals("I", ringFields.get("current"));
 
@@ -322,11 +322,11 @@ class DynamicRingBufferTest {
             ringMethods.add(m.name + m.desc);
         }
         assertTrue(ringMethods.contains("<init>(Ljava/util/function/Supplier;II)V"));
-        assertTrue(ringMethods.contains("currentBuffer()Lcom/mojang/blaze3d/buffers/GpuBuffer;"));
+        assertTrue(ringMethods.contains("currentBuffer()Lcom/mojang/renderpearl/api/buffers/GpuBuffer;"));
         assertTrue(ringMethods.contains("rotate()V"));
         assertTrue(ringMethods.contains("close()V"));
 
-        ClassNode encoderNode = readClassNode("com/mojang/blaze3d/systems/CommandEncoder.class");
+        ClassNode encoderNode = readClassNode("com/mojang/renderpearl/frontend/FrontendCommandEncoder.class");
         Set<String> encoderMethods = new HashSet<>();
         for (MethodNode m : encoderNode.methods) {
             encoderMethods.add(m.name + m.desc);

@@ -98,21 +98,12 @@ public class CHelper {
         Screen parent,
         String link
     ) {
-        Minecraft client = Minecraft.getInstance();
-        client.gui.setScreen(new ConfirmLinkScreen(
-            (result) -> {
-                if (result) {
-                    try {
-                        Util.getPlatform().openUri(new URI(link));
-                    }
-                    catch (URISyntaxException e) {
-                        e.printStackTrace();
-                    }
-                }
-                client.gui.setScreen(parent);
-            },
-            link, true
-        ));
+        try {
+            ConfirmLinkScreen.confirmLinkNow(parent, new URI(link));
+        }
+        catch (URISyntaxException e) {
+            e.printStackTrace();
+        }
     }
     
     public static Vec3 getCurrentCameraPos() {

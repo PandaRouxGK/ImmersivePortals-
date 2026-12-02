@@ -174,7 +174,7 @@ public class BlockManipulationServer {
             Validate.notNull(world, "missing %s", dimension.identifier());
             
             withRedirect(
-                new Context(world, packet.getHitResult()),
+                new Context(world, packet.hitResult()),
                 () -> {
                     doProcessUseItemOn(world, player, packet);
                 }
@@ -238,11 +238,11 @@ public class BlockManipulationServer {
     private static void doProcessUseItemOn(
         ServerLevel world, ServerPlayer player, ServerboundUseItemOnPacket packet
     ) {
-        // re-diffed against the 26.2 handleUseItemOn (as the 26.3 fork by Kurokekkon did for 26.3): the hit location
-        // check, the build height check and spawn protection apply to cross-portal use too; the reach check is portal-aware
-        player.connection.ackBlockChangesUpTo(packet.getSequence());
-        InteractionHand hand = packet.getHand();
-        BlockHitResult blockHitResult = packet.getHitResult();
+        // re-diffed against the 26.3 handleUseItemOn: the hit location check, build height check,
+        // spawn protection, and swing animation handling apply to cross-portal use too; the reach check is portal-aware
+        player.connection.ackBlockChangesUpTo(packet.sequence());
+        InteractionHand hand = packet.hand();
+        BlockHitResult blockHitResult = packet.hitResult();
         ResourceKey<Level> dimension = world.dimension();
 
         ItemStack itemStack = player.getItemInHand(hand);
@@ -275,6 +275,7 @@ public class BlockManipulationServer {
             return;
         }
 
+        net.minecraft.world.item.component.SwingAnimation swingAnimation = itemStack.getInteractAnimation();
         if (world.getServer().isUnderSpawnProtection(world, blockPos, player)) {
             player.sendSpawnProtectionMessage(blockPos);
         }
@@ -289,9 +290,12 @@ public class BlockManipulationServer {
             if (actionResult.consumesAction()) {
                 CriteriaTriggers.ANY_BLOCK_USE.trigger(player, blockPos, itemStack);
             }
-            if (actionResult instanceof InteractionResult.Success success
-                && success.swingSource() == InteractionResult.SwingSource.SERVER) {
-                player.swing(hand, true);
+            if (actionResult instanceof InteractionResult.Success success && success.shouldSwing()) {
+                player.swingAndResetAttackStrength(
+                    hand,
+                    swingAnimation,
+                    success.swingSource() != InteractionResult.SwingSource.PREDICTED
+                );
             }
         }
         
