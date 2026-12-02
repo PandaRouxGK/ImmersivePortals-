@@ -16,6 +16,7 @@
   ],
   "contact": {
     "homepage": "https://tigxr.com",
+    "sources": "https://github.com/TIGXR/ImmersivePortals-",
     "issues": "https://discord.gg/yeWGuBqxcw"
   },
   "license": "Apache-2.0",

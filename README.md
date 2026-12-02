@@ -1,37 +1,49 @@
-Update: this repo is not being maintained now. Forks are welcomed.
+# Immersive Portals — TIGXR Labs Edition
 
-# Immersive Portals Mod
+> **This is the most up-to-date, actively maintained fork of Immersive Portals**, rebuilt for modern Minecraft (**26.2+**) and the Blaze3D rendering pipeline by **TIGXR Labs**.
 
-It's a Minecraft mod that provides see-through portals and seamless teleportation. It also can create "Non-Euclidean" (Uneuclidean) space effect.
+See through portals, walk across dimensions with zero loading screens, and build non-Euclidean spaces — with full support for modern Fabric, Sodium, and Iris shaders.
 
-![immptl.png](https://i.loli.net/2021/09/30/chHMG45dsnZNqep.png)
+![Looking from the Nether into the Overworld through a see-through portal with shaders](docs/images/nether-to-overworld.jpg)
 
-[On CurseForge](https://www.curseforge.com/minecraft/mc-mods/immersive-portals-mod)     [On Modrinth](https://modrinth.com/mod/immersiveportals)     [Website](https://qouteall.fun/immptl/)
+![Looking from the Overworld into the Nether through a see-through portal](docs/images/overworld-to-nether.jpg)
 
-This mod changes a lot of underlying Minecraft mechanics. This mod allows the client to load multiple dimensions at the same time and synchronize remote world information(blocks/entities) to client. It can render portal-in-portals. The portal rendering is roughly compatible with some versions of Sodium and Iris. The portal can transform player scale and gravity direction.  [Implementation Details](https://qouteall.fun/immptl/wiki/Implementation-Details)
+## Links
 
-(This is the Fabric version of Immersive Portals. [The Forge version](https://github.com/iPortalTeam/ImmersivePortalsModForNeo))
+- **GitHub:** https://github.com/TIGXR/ImmersivePortals-
+- **Wiki:** https://labs.tigxr.com/ImmersivePortals
+- **Discord (Support, Releases & Bug Reports):** https://discord.gg/yeWGuBqxcw
+- **Patreon (Support TIGXR Labs):** https://www.patreon.com/c/TIGXRLabs
+- **Website:** https://tigxr.com
 
-## API
+> Additional Minecraft versions and mod loaders will be supported if there is enough demand.
 
-This mod also provides some API for:
+## What's New in the TIGXR Labs 26.2 Port
 
-* Manage see-through portals
-* Dynamically add dimensions
-* Synchronize remote chunks to client
-* Render the world into GUI
-* Other utilities
+- **Blaze3D Portal Renderer:** Rebuilt from the ground up for Minecraft 26.2's Reverse-Z projection and Blaze3D framebuffer pipeline, with oblique near-plane clipping and nested portal/mirror rendering.
+- **Modern Shader & Mod Compatibility:** First-class compatibility with **Sodium 0.9.x**, **Iris 1.11.x** (pooled per-dimension shader pipelines & shaderpack support), **Voxy**, **Euphoria Patcher**, **EntityCulling**, **Litematica**, **Fancy World Animations**, and **Sound Physics Remastered**.
+- **Embedded DimLib:** Ships with DimLib bundled directly — no external MidnightLib dependency required.
+- **All Core Features Intact:** See-through Nether & End portals, mirrors, seamless teleportation, cross-portal block/entity interaction, Portal Wand, Dimension Stack, World Wrapping, Isometric View, and custom `/portal` commands.
+- **Clean, Modern UX:** Legacy warnings, broken popups, and outdated 1.19–1.21 stubs removed.
 
-[API description](https://qouteall.fun/immptl/wiki/API-for-Other-Mods.html).
+## Requirements
 
-## How to run this code
-https://fabricmc.net/wiki/tutorial:setup
+- **Minecraft:** 26.2
+- **Mod Loader:** Fabric Loader (`>= 0.18.0`)
+- **Dependencies:** Fabric API (`26.2`)
+- **Java:** 25
 
-## Other
+## Building from Source
 
-[Wiki](https://qouteall.fun/immptl/wiki/)
+```bash
+./gradlew build
+```
 
-[Discord Server](https://discord.gg/BZxgURK)
+The packaged mod JAR will be output to `build/libs/`.
 
-[Support qouteall on Patreon](https://www.patreon.com/qouteall)
+## Credits & License
 
+Maintained and modernized by **TIGXR Labs**.
+
+Licensed under the **Apache License 2.0** (see [LICENSE](LICENSE)).  
+Original mod by **qouteall** & **iPortalTeam**, with prior 26.x porting work by **Dynamotivation**, **CaseBacon**, and **Kurokekkon**.

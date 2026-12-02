@@ -1,3 +1,16 @@
+26.2.0-beta.1
+
+- Restored Isometric View for Minecraft 26.2's Blaze3D Reverse-Z projection.
+- Fixed missing item icons for Minecraft 26.2 item model definitions.
+- Fixed vanilla multi-portal rendering crash by dynamically growing `MappableRingBuffer` when rotated 4+ times in a single frame.
+- Fixed world-load freeze when multiple portals are visible (`Frustum.offsetToFullyIncludeCameraCube` dead-loop guard) and double-buffered `ImmPtlClientChunkMap` tracking sets.
+- Pooled Iris portal pipelines per dimension to prevent shader recompilation stutters on portal crossings and added shader portal resolution scaling.
+- Improved compatibility with Voxy, Euphoria Patcher, Litematica, EntityCulling, Fancy World Animations, and Sound Physics Remastered.
+- Embedded DimLib directly (no external MidnightLib dependency).
+- Removed obsolete startup/chat warnings (NVIDIA driver #1486, many-mods warning, Iris join warning, Quilt warning) and the outdated first-launch popup.
+- Hidden non-functional legacy config options (`compatibilityRenderMode`, `portalsChangeGravityByDefault`) and updated inaccurate config tooltips.
+- Removed dead legacy OpenGL/framebuffer stubs (`src-disabled/`).
+
 26.2.0-alpha.2 (merge of the Minecraft 26.3 fork, still targeting 26.2)
 
 Merged the history of Kurokekkon/ImmersivePortalsMod (26.3 branch, built on CaseBacon/ImmersivePortalsMod) into this fork. The 26.2 portal renderer of this fork was kept; the following was taken from the 26.3 fork:
