@@ -4,14 +4,11 @@
 
 See through portals, walk across dimensions with zero loading screens, and build non-Euclidean spaces — with full support for modern Fabric, Sodium, and Iris shaders.
 
-![Looking from the Nether into the Overworld through a see-through portal with shaders](docs/images/nether-to-overworld.jpg)
-
-![Looking from the Overworld into the Nether through a see-through portal](docs/images/overworld-to-nether.jpg)
+![See-through Nether portal in Minecraft with shaders](docs/images/immersive-portals-showcase.jpg)
 
 ## Links
 
 - **Download on Modrinth:** https://modrinth.com/mod/ipc
-- **GitHub:** https://github.com/TIGXR/ImmersivePortals-
 - **Discord (Support, Releases & Bug Reports):** https://discord.gg/yeWGuBqxcw
 - **Wiki:** Coming soon (meanwhile, see the [original Immersive Portals Wiki](https://qouteall.fun/immptl/wiki/))
 - **Patreon:** https://www.patreon.com/c/TIGXRLabs
