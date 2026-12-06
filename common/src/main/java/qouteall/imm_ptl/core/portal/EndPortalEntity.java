@@ -39,8 +39,7 @@ import java.util.Objects;
 public class EndPortalEntity extends Portal {
     private static final Logger LOGGER = LogManager.getLogger(EndPortalEntity.class);
     
-    public static final EntityType<EndPortalEntity> ENTITY_TYPE =
-        createPortalEntityType("end_portal", EndPortalEntity::new);
+    public static EntityType<EndPortalEntity> ENTITY_TYPE;
     public static final String PORTAL_TAG_VIEW_BOX = "view_box";
     
     private static final double BOX_PORTAL_SIDE_LEN = 3;

@@ -189,6 +189,11 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
         if (irisSupported == null) {
             Optional<String> irisVer = EarlyPlatformCheck.getModVersion("iris");
             if (irisVer.isEmpty()) {
+                if (EarlyPlatformCheck.isModLoaded("iris")) {
+                    LOGGER.warn(
+                        "Iris is loaded but its version could not be determined; portal views with shader packs are disabled"
+                    );
+                }
                 irisSupported = false;
             }
             else {

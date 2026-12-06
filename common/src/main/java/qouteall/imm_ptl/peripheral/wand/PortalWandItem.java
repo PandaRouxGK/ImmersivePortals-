@@ -31,7 +31,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class PortalWandItem extends Item {
-    public static final PortalWandItem instance = new PortalWandItem(IPRegistryHelper.itemProps("portal_wand"));
+    public static PortalWandItem instance;
+    
+    public static PortalWandItem initInstance() {
+        if (instance == null) {
+            instance = new PortalWandItem(IPRegistryHelper.itemProps("portal_wand"));
+        }
+        return instance;
+    }
     
     public static void init() {
         IPPlatform.get().registerAttackBlockCallback((player, world, hand, pos, direction) -> {

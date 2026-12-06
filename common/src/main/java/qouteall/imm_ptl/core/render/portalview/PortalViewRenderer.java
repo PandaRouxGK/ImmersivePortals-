@@ -326,7 +326,10 @@ public class PortalViewRenderer {
     public static final int MAX_VIEWS_WITH_SHADERS = 2;
     // a shader pack is active this frame
     private static boolean shaderPackFrame = false;
+    private static boolean lastShaderPackFrame = false;
     private static boolean irisResourcesAllocated = false;
+    // at least one portal view this frame rendered into client.levelRenderer (same-dim or nested return)
+    private static boolean touchedMainRendererThisFrame = false;
     // portal views are rendered through Iris camera pipelines this frame
     private static boolean irisViewsThisFrame = false;
     // MixinGameRenderer_Portal's hook before the main LevelRenderer.render ran (require = 0)
@@ -349,6 +352,13 @@ public class PortalViewRenderer {
         catch (Throwable e) {
             LOGGER.error("Failed to release the Iris camera pipelines", e);
         }
+    }
+
+    private static void destroyPooledTargets() {
+        for (TextureTarget target : targetPool) {
+            target.destroyBuffers();
+        }
+        targetPool.clear();
     }
 
     private static void logShaderFallback(String reason) {
@@ -918,6 +928,14 @@ public class PortalViewRenderer {
         releaseAllIrisViewResources();
         irisReleasePending = false;
         irisFailed = false;
+        shaderPackFrame = false;
+        lastShaderPackFrame = false;
+        touchedMainRendererThisFrame = false;
+        shaderFallbackLoggedReason = null;
+        mainLevelProjection = null;
+        mainLevelProjectionType = null;
+        pendingObliqueSlice = null;
+        pendingNormalProjection = null;
         lastIrisPipelineGeneration = -1;
     }
 
@@ -976,7 +994,9 @@ public class PortalViewRenderer {
         qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.Invoker iris =
             qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.invoker;
         irisViewsThisFrame = false;
+        touchedMainRendererThisFrame = false;
         if (!isRenderingViews) {
+            boolean prevShaderPackFrame = lastShaderPackFrame;
             shaderPackFrame = iris.isShaders();
             if (shaderPackFrame && client.level != null && client.player != null) {
                 // On a genuine seamless dimension switch, let Euphoria Patcher swap Iris' ShaderPack and
@@ -986,15 +1006,35 @@ public class PortalViewRenderer {
                     .syncDimensionBeforePortalViews(client.level);
                 shaderPackFrame = iris.isShaders();
             }
+            boolean shaderStateChanged = shaderPackFrame != prevShaderPackFrame;
+            lastShaderPackFrame = shaderPackFrame;
             int currentIrisGen = iris.getPipelineGeneration();
             boolean generationChanged = PortalViewIrisPolicy.shouldReleaseTargetsForGenerationChange(
                 lastIrisPipelineGeneration, currentIrisGen
             );
             lastIrisPipelineGeneration = currentIrisGen;
             try {
-                if (irisReleasePending || generationChanged || (!shaderPackFrame && irisResourcesAllocated)) {
-                    // after a failure, Iris pipeline destruction (pack switch / End swap), or pack disabled: everything
+                if (PortalViewIrisPolicy.shouldResetViewResourcesForShaderTransition(
+                    prevShaderPackFrame,
+                    shaderPackFrame,
+                    generationChanged,
+                    irisReleasePending,
+                    irisResourcesAllocated
+                )) {
+                    // after a failure, Iris pipeline destruction (pack switch / End swap), or shader ON <-> OFF toggle:
+                    // release all Iris resources and flush pooled non-Iris targets so stale framebuffers never leak across modes
                     releaseAllIrisViewResources();
+                    if (shaderStateChanged || generationChanged) {
+                        destroyPooledTargets();
+                        pendingObliqueSlice = null;
+                        pendingNormalProjection = null;
+                        mainLevelProjection = null;
+                        mainLevelProjectionType = null;
+                        irisFailed = false;
+                        shaderFallbackLoggedReason = null;
+                        qouteall.imm_ptl.core.compat.voxy_compatibility.VoxyCompat
+                            .onShaderStateChanged(shaderPackFrame);
+                    }
                     irisReleasePending = false;
                 }
                 iris.onFrameStart(frameCounter);
@@ -1158,6 +1198,13 @@ public class PortalViewRenderer {
                 savedMainCameraState,
                 gameRenderer.gameRenderState().levelRenderState.cameraRenderState
             );
+            if (PortalViewIrisPolicy.shouldRestoreMainRendererAfterViews(
+                touchedMainRendererThisFrame, client.levelExtractor != null
+            )) {
+                ((qouteall.imm_ptl.core.ducks.IELevelExtractorPortal) client.levelExtractor)
+                    .ip_invalidateFrustumCache();
+            }
+            touchedMainRendererThisFrame = false;
             if (viewsRenderedThisFrame > 0 && client.level != null) {
                 try {
                     float worldPartialTicks = deltaTracker.getGameTimeDeltaPartialTick(false);
@@ -1636,6 +1683,9 @@ public class PortalViewRenderer {
         // render
         activeTarget = target;
 
+        if (destRenderer == client.levelRenderer) {
+            touchedMainRendererThisFrame = true;
+        }
         // slot 0: normal projection (sky), slot 1: oblique projection (set by an extra frame pass after the sky)
         qouteall.imm_ptl.core.ducks.IEGameRendererPortal portalAccess =
             (qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer;
@@ -1645,6 +1695,8 @@ public class PortalViewRenderer {
             qouteall.imm_ptl.core.render.TransformationManager.isIsometricView
                 ? com.mojang.blaze3d.ProjectionType.ORTHOGRAPHIC
                 : com.mojang.blaze3d.ProjectionType.PERSPECTIVE;
+        GpuBufferSlice savedProjectionSlice = RenderSystem.getProjectionMatrixBuffer();
+        com.mojang.blaze3d.ProjectionType savedProjectionType = RenderSystem.getProjectionType();
         RenderSystem.setProjectionMatrix(normalSlice, projectionType);
         // vanilla terrain.vsh positions sections relative to Globals.CameraBlockPos/CameraOffset, which still hold the
         // previous frame's MAIN camera here (written in GameRenderer.render). Not needed with Sodium, harmless with it.
@@ -1708,6 +1760,9 @@ public class PortalViewRenderer {
                 drawListStack.pop();
             }
             pendingObliqueSlice = null;
+            if (savedProjectionSlice != null && savedProjectionType != null) {
+                RenderSystem.setProjectionMatrix(savedProjectionSlice, savedProjectionType);
+            }
             rendererAccess.ip_setCloudRenderer(originalClouds);
             if (sodiumProjection != null) {
                 sodiumProjection.set(savedSodiumProjection);

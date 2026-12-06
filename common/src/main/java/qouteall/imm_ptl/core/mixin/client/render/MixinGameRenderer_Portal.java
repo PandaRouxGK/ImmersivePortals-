@@ -61,11 +61,6 @@ public abstract class MixinGameRenderer_Portal implements IEGameRendererPortal {
     private net.minecraft.client.Camera mainCamera;
 
     @Shadow
-    private float spinningEffectTime;
-    @Shadow
-    private float spinningEffectSpeed;
-
-    @Shadow
     private void bobHurt(
         net.minecraft.client.renderer.state.level.CameraRenderState cameraState, com.mojang.blaze3d.vertex.PoseStack poseStack
     ) {
@@ -106,7 +101,7 @@ public abstract class MixinGameRenderer_Portal implements IEGameRendererPortal {
                 float skew = 5.0F / (spinningEffectIntensity * spinningEffectIntensity + 5.0F) - spinningEffectIntensity * 0.04F;
                 skew *= skew;
                 org.joml.Vector3f axis = new org.joml.Vector3f(0.0F, net.minecraft.util.Mth.SQRT_OF_TWO / 2.0F, net.minecraft.util.Mth.SQRT_OF_TWO / 2.0F);
-                float angle = (this.spinningEffectTime + worldPartialTicks * this.spinningEffectSpeed) * (float) (Math.PI / 180.0);
+                float angle = player.getSpinningEffectAngle(worldPartialTicks) * (float) (Math.PI / 180.0);
                 result.rotate(angle, axis);
                 result.scale(1.0F / skew, 1.0F, 1.0F);
                 result.rotate(-angle, axis);

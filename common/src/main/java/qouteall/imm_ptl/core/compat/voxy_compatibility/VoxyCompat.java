@@ -63,6 +63,7 @@ public final class VoxyCompat {
     private static int lastSyncedGeneration = -1;
     private static @Nullable LevelRenderer attemptedCreateForRenderer = null;
     private static int attemptedCreateGeneration = -1;
+    private static @Nullable Boolean lastKnownShadersActive = null;
 
     private static boolean voxyRendererMethodsResolved = false;
     private static @Nullable MethodHandle voxyGetRenderSystemHandle = null;
@@ -103,15 +104,21 @@ public final class VoxyCompat {
     public static boolean allowCreateRenderer(LevelRenderer candidate) {
         ensureHooksRegistered();
 
+        boolean shadersActive = IrisInterface.invoker.isShaders();
         if (!shouldAllowCreateForState(
             PortalViewRenderer.isRenderingViews(),
             PortalRendering.isRendering(),
             ClientWorldLoader.getIsWorldSwitched(),
-            IrisInterface.invoker.isShaders(),
+            shadersActive,
             IrisInterface.invoker.isMainPipelineReadyForCurrentDimension()
         )) {
             return false;
         }
+        if (didShaderStateTransition(lastKnownShadersActive, shadersActive)) {
+            shutdownAllKnownRenderers();
+            clearCapturedIrisViewport();
+        }
+        lastKnownShadersActive = shadersActive;
 
         Minecraft mc = Minecraft.getInstance();
         if (ClientWorldLoader.getIsInitialized() && mc.player != null && mc.player.level() != null) {
@@ -225,6 +232,32 @@ public final class VoxyCompat {
             return;
         }
         shutdownAllKnownRenderers();
+        clearCapturedIrisViewport();
+    }
+
+    /**
+     * Belt-and-suspenders guard invoked when {@link PortalViewRenderer} detects a mid-session
+     * shader ON &harr; OFF transition. Shuts down all warm {@code VoxyRenderSystem}s immediately even
+     * if Iris' {@code PipelineManager.destroyPipeline()} mixin did not fire, preventing Voxy from
+     * binding destroyed Iris {@code RenderTargets} on the first vanilla frame after disabling shaders.
+     */
+    public static void onShaderStateChanged(boolean shadersActive) {
+        if (!hooksRegistered.get()) {
+            lastKnownShadersActive = shadersActive;
+            return;
+        }
+        if (didShaderStateTransition(lastKnownShadersActive, shadersActive)
+            && !PortalViewRenderer.isRenderingViews()
+            && !PortalRendering.isRendering()
+            && !ClientWorldLoader.getIsWorldSwitched()) {
+            shutdownAllKnownRenderers();
+            clearCapturedIrisViewport();
+        }
+        lastKnownShadersActive = shadersActive;
+    }
+
+    static boolean didShaderStateTransition(@Nullable Boolean lastKnown, boolean current) {
+        return lastKnown != null && lastKnown != current;
     }
 
     /**
@@ -237,6 +270,7 @@ public final class VoxyCompat {
             return;
         }
         shutdownAllKnownRenderers();
+        lastKnownShadersActive = null;
     }
 
     private static void shutdownAllKnownRenderers() {
@@ -281,6 +315,14 @@ public final class VoxyCompat {
         }
         Minecraft mc = Minecraft.getInstance();
         if (mc != null && renderer == mc.levelRenderer) {
+            boolean shadersActive = IrisInterface.invoker.isShaders();
+            if (didShaderStateTransition(lastKnownShadersActive, shadersActive)) {
+                shutdownAllKnownRenderers();
+                clearCapturedIrisViewport();
+                lastKnownShadersActive = shadersActive;
+                return;
+            }
+            lastKnownShadersActive = shadersActive;
             lastRenderedMainRenderer = renderer;
             WARM_CACHE.touchIfPresent(renderer);
         }
@@ -307,6 +349,7 @@ public final class VoxyCompat {
 
     private static void onClientCleanup() {
         shutdownAllKnownRenderers();
+        lastKnownShadersActive = null;
     }
 
     /**
@@ -343,6 +386,13 @@ public final class VoxyCompat {
             || voxyCreateRendererHandle == null) {
             return;
         }
+
+        boolean shadersActive = IrisInterface.invoker.isShaders();
+        if (didShaderStateTransition(lastKnownShadersActive, shadersActive)) {
+            shutdownAllKnownRenderers();
+            clearCapturedIrisViewport();
+        }
+        lastKnownShadersActive = shadersActive;
 
         int currentGeneration = IrisInterface.invoker.getPipelineGeneration();
         boolean hasSystem = hasVoxyRenderSystem(activeRenderer);
