@@ -88,7 +88,7 @@ public class ImmersivePortalsForge {
             ImmPtlNetworking.PlayerPositionDimensionPacket.TYPE,
             asPlayCodec(ImmPtlNetworking.PlayerPositionDimensionPacket.CODEC),
             (packet, ctx) -> {
-                ctx.enqueueWork(packet::handleClient);
+                ImmersivePortalsForgeClient.enqueueClientPlayPayload(ctx, packet, packet::handleClient);
                 ctx.setPacketHandled(true);
             }
         )
@@ -96,7 +96,7 @@ public class ImmersivePortalsForge {
             ImmPtlNetworking.GlobalPortalSyncPacket.TYPE,
             asPlayCodec(ImmPtlNetworking.GlobalPortalSyncPacket.CODEC),
             (packet, ctx) -> {
-                ctx.enqueueWork(packet::handle);
+                ImmersivePortalsForgeClient.enqueueClientPlayPayload(ctx, packet, packet::handle);
                 ctx.setPacketHandled(true);
             }
         )
@@ -104,7 +104,7 @@ public class ImmersivePortalsForge {
             ImmPtlNetworking.PortalSyncPacket.TYPE,
             asPlayCodec(ImmPtlNetworking.PortalSyncPacket.CODEC),
             (packet, ctx) -> {
-                ctx.enqueueWork(packet::handle);
+                ImmersivePortalsForgeClient.enqueueClientPlayPayload(ctx, packet, packet::handle);
                 ctx.setPacketHandled(true);
             }
         )
@@ -122,7 +122,7 @@ public class ImmersivePortalsForge {
             ImplRemoteProcedureCall.S2CRPCPayload.TYPE,
             asPlayCodec(ImplRemoteProcedureCall.S2CRPCPayload.CODEC),
             (packet, ctx) -> {
-                ctx.enqueueWork(packet::handle);
+                ImmersivePortalsForgeClient.enqueueClientPlayPayload(ctx, packet, packet::handle);
                 ctx.setPacketHandled(true);
             }
         )
@@ -130,7 +130,7 @@ public class ImmersivePortalsForge {
             MiscNetworking.DimIdSyncPacket.TYPE,
             asPlayCodec(MiscNetworking.DimIdSyncPacket.CODEC),
             (packet, ctx) -> {
-                ctx.enqueueWork(packet::handle);
+                ImmersivePortalsForgeClient.enqueueClientPlayPayload(ctx, packet, packet::handle);
                 ctx.setPacketHandled(true);
             }
         )
