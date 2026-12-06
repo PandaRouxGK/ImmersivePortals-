@@ -1,5 +1,7 @@
 26.1.0-beta.1
 
+- Refactored Immersive Portals & bundled DimLib into a multi-loader Gradle project (`common/`, `fabric/`, `neoforge/`, `dimlib-common/`, `dimlib-fabric/`, `dimlib-neoforge/`) and added full **NeoForge `26.1`–`26.1.2`** support alongside **Fabric `26.1`–`26.1.2`** (with `META-INF/accesstransformer.cfg`, `META-INF/neoforge.mods.toml`, Jar-in-Jar `dimlib` + `cloth-config-neoforge`, `IConfigScreenFactory`, `RegisterDebugEntriesEvent`, `RegisterGuiLayersEvent`, and Sodium/Iris/Vivecraft compatibility).
+
 - Backported Immersive Portals Continued to Minecraft 26.1 / 26.1.1 / 26.1.2 (Fabric) with unified bytecode compatibility across all three 26.1.x releases.
 - Adapted the Blaze3D portal view renderer (`PortalViewRenderer`), standard-Z oblique near-plane clipping (`ObliqueProjection`) & isometric view (`TransformationManager`), `LevelRenderer` (`update` / `extractLevel` / `renderLevel`), `Minecraft.getMainRenderTarget()` target override, `GpuDevice.presentFrame()` dynamic ring-buffer growth, and `ImmPtlClientChunkMap.getLoadedEmptySections()` for MC 26.1.x.
 - Adapted optional compatibility mixins for Sodium 0.9.x and Iris 1.11.4+26.1 (including `SodiumPrograms.transformShaders` terrain clipping alongside `ShaderCreator.create`), plus Voxy, Euphoria Patcher, Litematica, EntityCulling, Fancy World Animations, and Sound Physics Remastered.
