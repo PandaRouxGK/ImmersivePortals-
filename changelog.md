@@ -1,3 +1,10 @@
+26.3.0-beta.2
+
+- Fixed cross-portal sounds: restored player physical-world tracking in `RenderStates` / `CrossPortalSound`, replaced broken volume subtraction & double attenuation with combined-path range culling (`dEnter + dExit < soundRadius`), added one-way portal fallback lookup, and hooked `playBreakingSound`, `playLocalSound(Entity, ...)`, and `playSeededSound(Entity, Entity, ...)`.
+- Fixed VR (Vivecraft) portal orientation, stereo frame-snap, and eye-buffer UV scaling (zero hard Vivecraft dependency): moved portal view extraction immediately after `GameRenderer.extractCamera` with full `CameraRenderState` snapshot/restore, extracted main view & projection directly from `CameraRenderState`, added priority-500 `Camera.getViewRotationMatrix` override in `MixinCamera_Portal`, preserved asymmetric VR culling frustums, and synced `Globals.ScreenSize` to `mainTarget` dimensions during pane compositing.
+- Added Iris `1.12.x` (`1.12.3+26.3`) compatibility alongside Iris `1.11.7+26.3` (dual `ShaderCreator.create` 18/20-arg and `CommonUniforms` `FrameUniforms`/`addDynamicUniforms` support; widened `IRIS_SUPPORTED` to `>=1.11.0 <1.13.0`).
+- Fixed commands, attributes, datapacks, links, and config UI: fixed `/portal tp <entities> <dim> <dest>` ignoring `<dim>`, dedicated-server crash in `/portal debug report_player_status`, O(N²) spam in `/portal debug list_portals`, `reversible: true` registration in `CustomPortalGenManager`, `ClientDebugCommand` registration and `reportResourceConsumption` cast crash, `CommandStickItem` pre-1.21.2 attribute IDs (`minecraft:scale`, `minecraft:block_interaction_range`), wired `reducedPortalRendering` caps into `PortalViewRenderer`, hid dead `lagAttackProof`/`renderYourselfInPortal` GUI entries, and aligned Wiki (`https://labs.tigxr.com/wiki/immersive-portals/`) & Discord (`https://discord.gg/jbpVurfmjn`) links.
+
 26.3.0-beta.1
 
 - Ported Immersive Portals (with bundled DimLib `1.2.0+mc26.3`) to Minecraft 26.3 (Fabric Loader `0.20.1`, Fabric API `0.168.0+26.3`, Sodium `0.9.3`, Iris `1.11.7`, Cloth Config `26.3.161`, Mod Menu `21.0.2`).

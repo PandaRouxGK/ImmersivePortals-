@@ -17,7 +17,7 @@ import java.util.HashSet;
 public class IPConfig implements ConfigData {
     // json does not allow comments...
     @ConfigEntry.Gui.Excluded
-    public String check_the_wiki_for_more_information = "https://tigxr.com";
+    public String check_the_wiki_for_more_information = "https://labs.tigxr.com/wiki/immersive-portals/";
     
     // client visible configs
     
@@ -25,15 +25,14 @@ public class IPConfig implements ConfigData {
     @ConfigEntry.BoundedDiscrete(min = 0, max = 10)
     @ConfigEntry.Gui.Tooltip
     public int maxPortalLayer = 5;
-    @ConfigEntry.Category("client")
-    @ConfigEntry.Gui.Tooltip
+    @ConfigEntry.Gui.Excluded
     public boolean lagAttackProof = true;
     @ConfigEntry.Category("client")
     public boolean enableCrossPortalSound = true;
     @ConfigEntry.Category("client")
     @ConfigEntry.Gui.Tooltip
     public boolean pureMirror = false;
-    @ConfigEntry.Category("client")
+    @ConfigEntry.Gui.Excluded
     public boolean renderYourselfInPortal = true;
     @ConfigEntry.Category("client")
     @ConfigEntry.Gui.Tooltip

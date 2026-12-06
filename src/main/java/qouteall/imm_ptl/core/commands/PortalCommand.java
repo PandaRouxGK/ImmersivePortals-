@@ -1406,7 +1406,7 @@ public class PortalCommand {
                             
                             int numTeleported = teleport(
                                 entities,
-                                context.getSource().getLevel().dimension(),
+                                dim,
                                 dest
                             );
                             
@@ -1837,7 +1837,7 @@ public class PortalCommand {
             .literal("wiki")
             .executes(context -> {
                 context.getSource().getPlayerOrException().sendSystemMessage(
-                    McHelper.getLinkText("https://tigxr.com")
+                    McHelper.getLinkText("https://labs.tigxr.com/wiki/immersive-portals/")
                 );
                 return 0;
             })

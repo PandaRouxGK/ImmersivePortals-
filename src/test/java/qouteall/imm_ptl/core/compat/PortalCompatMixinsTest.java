@@ -1,5 +1,7 @@
 package qouteall.imm_ptl.core.compat;
 
+import net.fabricmc.loader.api.Version;
+import net.fabricmc.loader.api.metadata.version.VersionPredicate;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
@@ -557,8 +559,8 @@ class PortalCompatMixinsTest {
             "IPCompatMixinPlugin.matchesLevelRendererRender must match live MC 26.3 LevelRenderer.render"
         );
 
-        // Verify Iris 1.11.7+26.3 ShaderCreator contract (RenderPearl VertexFormat + Set textureOverrides)
-        String createDesc26_3 =
+        // Verify Iris 1.11.7+26.3 and 1.12.3+26.3 ShaderCreator contracts
+        String createDesc1_11 =
             "(Lnet/irisshaders/iris/pipeline/WorldRenderingPipeline;Ljava/lang/String;Lnet/irisshaders/iris/pipeline/programs/ShaderKey;"
                 + "Lnet/irisshaders/iris/shaderpack/programs/ProgramSource;Lnet/irisshaders/iris/shaderpack/loading/ProgramId;"
                 + "Lnet/irisshaders/iris/gl/framebuffer/GlFramebuffer;Lnet/irisshaders/iris/gl/framebuffer/GlFramebuffer;"
@@ -567,28 +569,39 @@ class PortalCompatMixinsTest {
                 + "Lnet/irisshaders/iris/pipeline/IrisRenderingPipeline;Ljava/util/function/Supplier;Lnet/irisshaders/iris/gl/state/FogMode;"
                 + "ZZZZLnet/irisshaders/iris/uniforms/custom/CustomUniforms;Lnet/irisshaders/iris/pipeline/transform/Patch;)"
                 + "Lnet/irisshaders/iris/pipeline/programs/ShaderSupplier;";
+        String createDesc1_12 =
+            "(Lnet/irisshaders/iris/pipeline/WorldRenderingPipeline;Ljava/lang/String;Lnet/irisshaders/iris/pipeline/programs/ShaderKey;"
+                + "Lnet/irisshaders/iris/shaderpack/programs/ProgramSource;Lnet/irisshaders/iris/shaderpack/loading/ProgramId;"
+                + "Lnet/irisshaders/iris/gl/blending/AlphaTest;Lcom/mojang/renderpearl/api/vertex/VertexFormat;"
+                + "Lnet/irisshaders/iris/gl/state/ShaderAttributeInputs;Lnet/irisshaders/iris/uniforms/FrameUpdateNotifier;"
+                + "Lnet/irisshaders/iris/pipeline/IrisRenderingPipeline;Ljava/util/function/Supplier;Lnet/irisshaders/iris/gl/state/FogMode;"
+                + "ZZZZLnet/irisshaders/iris/uniforms/custom/CustomUniforms;Lnet/irisshaders/iris/pipeline/transform/Patch;)"
+                + "Lnet/irisshaders/iris/pipeline/programs/ShaderSupplier;";
         ClassNode shaderCreator = new ClassNode();
         assertFalse(IPCompatMixinPlugin.matchesIrisShaderCreator(shaderCreator));
-        MethodNode createMethod = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "create", createDesc26_3, null, null);
-        createMethod.instructions.add(new MethodInsnNode(
-            Opcodes.INVOKESTATIC,
-            "net/irisshaders/iris/pipeline/transform/TransformPatcher",
-            "patchSodium",
-            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
-                + "Lnet/irisshaders/iris/gl/blending/AlphaTest;Lit/unimi/dsi/fastutil/objects/Object2ObjectMap;Ljava/util/Set;Z)Ljava/util/Map;",
-            false
-        ));
-        createMethod.instructions.add(new MethodInsnNode(
-            Opcodes.INVOKESTATIC,
-            "net/irisshaders/iris/pipeline/transform/TransformPatcher",
-            "patchVanilla",
-            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
-                + "Lnet/irisshaders/iris/gl/blending/AlphaTest;ZZZLnet/irisshaders/iris/gl/state/ShaderAttributeInputs;"
-                + "Lit/unimi/dsi/fastutil/objects/Object2ObjectMap;Ljava/util/Set;)Ljava/util/Map;",
-            false
-        ));
-        shaderCreator.methods.add(createMethod);
-        assertTrue(IPCompatMixinPlugin.matchesIrisShaderCreator(shaderCreator));
+        for (String createDesc : List.of(createDesc1_11, createDesc1_12)) {
+            ClassNode candidate = new ClassNode();
+            MethodNode createMethod = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "create", createDesc, null, null);
+            createMethod.instructions.add(new MethodInsnNode(
+                Opcodes.INVOKESTATIC,
+                "net/irisshaders/iris/pipeline/transform/TransformPatcher",
+                "patchSodium",
+                "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
+                    + "Lnet/irisshaders/iris/gl/blending/AlphaTest;Lit/unimi/dsi/fastutil/objects/Object2ObjectMap;Ljava/util/Set;Z)Ljava/util/Map;",
+                false
+            ));
+            createMethod.instructions.add(new MethodInsnNode(
+                Opcodes.INVOKESTATIC,
+                "net/irisshaders/iris/pipeline/transform/TransformPatcher",
+                "patchVanilla",
+                "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
+                    + "Lnet/irisshaders/iris/gl/blending/AlphaTest;ZZZLnet/irisshaders/iris/gl/state/ShaderAttributeInputs;"
+                    + "Lit/unimi/dsi/fastutil/objects/Object2ObjectMap;Ljava/util/Set;)Ljava/util/Map;",
+                false
+            ));
+            candidate.methods.add(createMethod);
+            assertTrue(IPCompatMixinPlugin.matchesIrisShaderCreator(candidate), "Expected ShaderCreator match for " + createDesc);
+        }
 
         // MC 26.3 moved getViewBlockingState to LevelExtractor and InterpolationHandler became an interface
         ClassNode levelExtractor = readClassNode("net/minecraft/client/renderer/extract/LevelExtractor.class");
@@ -627,6 +640,66 @@ class PortalCompatMixinsTest {
                 assertTrue(src.contains("layout(location = 0)"), "Expected explicit layout(location = 0) in " + shader);
             }
         }
+    }
+
+    @Test
+    void matchesIris1_11And1_12VersionRangeAndCommonUniformsContracts() throws Exception {
+        VersionPredicate supported = VersionPredicate.parse(IPCompatMixinPlugin.IRIS_SUPPORTED);
+        assertTrue(supported.test(Version.parse("1.11.0+mc26.2")));
+        assertTrue(supported.test(Version.parse("1.11.7+mc26.3")));
+        assertTrue(supported.test(Version.parse("1.12.0+mc26.3")));
+        assertTrue(supported.test(Version.parse("1.12.3+mc26.3")));
+        assertFalse(supported.test(Version.parse("1.10.9+mc26.1")));
+        assertFalse(supported.test(Version.parse("1.13.0+mc26.3")));
+
+        String addDynamicDesc =
+            "(Lnet/irisshaders/iris/gl/uniform/DynamicUniformHolder;Lnet/irisshaders/iris/gl/state/FogMode;)V";
+        String addNonDynamicDesc =
+            "(Lnet/irisshaders/iris/gl/uniform/UniformHolder;Lnet/irisshaders/iris/shaderpack/IdMap;"
+                + "Lnet/irisshaders/iris/shaderpack/properties/PackDirectives;"
+                + "Lnet/irisshaders/iris/uniforms/FrameUpdateNotifier;)V";
+        String addDrawDesc =
+            "(Lnet/irisshaders/iris/uniforms/buffer/DrawUniforms;)V";
+
+        ClassNode empty = new ClassNode();
+        assertFalse(IPCompatMixinPlugin.matchesIrisCommonUniforms(empty));
+        assertFalse(IPCompatMixinPlugin.isIrisFrameUniformsContract(empty));
+
+        // Iris 1.11.7: has both addDynamicUniforms and addNonDynamicUniforms -> uses legacy dynamic uniform hook
+        ClassNode iris111 = new ClassNode();
+        iris111.methods.add(new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "addDynamicUniforms", addDynamicDesc, null, null));
+        iris111.methods.add(new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "addNonDynamicUniforms", addNonDynamicDesc, null, null));
+        assertTrue(IPCompatMixinPlugin.matchesIrisCommonUniforms(iris111));
+        assertFalse(IPCompatMixinPlugin.isIrisFrameUniformsContract(iris111));
+
+        // Iris 1.12.3: addDynamicUniforms removed; uses addNonDynamicUniforms + addDrawUniforms (FrameUniforms UBO)
+        ClassNode iris112 = new ClassNode();
+        iris112.methods.add(new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "addNonDynamicUniforms", addNonDynamicDesc, null, null));
+        assertFalse(IPCompatMixinPlugin.matchesIrisCommonUniforms(iris112));
+        assertFalse(IPCompatMixinPlugin.isIrisFrameUniformsContract(iris112));
+        iris112.methods.add(new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "addDrawUniforms", addDrawDesc, null, null));
+        assertTrue(IPCompatMixinPlugin.matchesIrisCommonUniforms(iris112));
+        assertTrue(IPCompatMixinPlugin.isIrisFrameUniformsContract(iris112));
+
+        // Verify MixinIrisCommonUniforms exposes optional injectors for both 1.11.x and 1.12.x
+        ClassNode commonUniformsMixin = readClassNode(
+            "qouteall/imm_ptl/core/compat/mixin/iris/MixinIrisCommonUniforms.class"
+        );
+        MethodNode legacyHook = findMethod(commonUniformsMixin, "ip_addPortalClipping");
+        assertNotNull(legacyHook, "ip_addPortalClipping missing");
+        Map<String, Object> legacyInject = getAnnotationValues(
+            legacyHook.visibleAnnotations, "Lorg/spongepowered/asm/mixin/injection/Inject;"
+        );
+        assertEquals(List.of("addDynamicUniforms"), legacyInject.get("method"));
+        assertEquals(0, legacyInject.get("require"));
+
+        MethodNode frameHook = findMethod(commonUniformsMixin, "ip_addPortalClippingFrame");
+        assertNotNull(frameHook, "ip_addPortalClippingFrame missing");
+        Map<String, Object> frameInject = getAnnotationValues(
+            frameHook.visibleAnnotations, "Lorg/spongepowered/asm/mixin/injection/Inject;"
+        );
+        assertEquals(List.of("addNonDynamicUniforms"), frameInject.get("method"));
+        assertEquals(0, frameInject.get("require"));
     }
 
     private static ClassNode readClassNode(String resourcePath) throws IOException {

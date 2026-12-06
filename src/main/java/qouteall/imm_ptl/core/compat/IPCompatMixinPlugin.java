@@ -40,7 +40,7 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
     private static final String SOUNDPHYSICS_MIXIN_PACKAGE = "qouteall.imm_ptl.core.compat.mixin.soundphysics.";
     private static final String LITEMATICA_MIXIN_PACKAGE = "qouteall.imm_ptl.core.compat.mixin.litematica.";
     private static final String SODIUM_MIXIN_PACKAGE = "qouteall.imm_ptl.core.compat.mixin.sodium.";
-    private static final String IRIS_SUPPORTED = ">=1.11.0 <1.12.0";
+    static final String IRIS_SUPPORTED = ">=1.11.0 <1.13.0";
     private static final String LEVEL_EXTRACTOR = "net/minecraft/client/renderer/extract/LevelExtractor";
     private static final String LEVEL_RENDERER_DESC = "Lnet/minecraft/client/renderer/LevelRenderer;";
     private static final String LEVEL_EXTRACTOR_EXTRACT_DESC =
@@ -75,10 +75,26 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
 
     private static final String WORLD_RENDERING_PIPELINE = "Lnet/irisshaders/iris/pipeline/WorldRenderingPipeline;";
     private static final String TRANSFORM_PATCHER = "net/irisshaders/iris/pipeline/transform/TransformPatcher";
-    private static final String SHADER_CREATOR_CREATE_DESC =
+    private static final String COMMON_UNIFORMS_ADD_DYNAMIC_DESC =
+        "(Lnet/irisshaders/iris/gl/uniform/DynamicUniformHolder;Lnet/irisshaders/iris/gl/state/FogMode;)V";
+    private static final String COMMON_UNIFORMS_ADD_NON_DYNAMIC_DESC =
+        "(Lnet/irisshaders/iris/gl/uniform/UniformHolder;Lnet/irisshaders/iris/shaderpack/IdMap;"
+            + "Lnet/irisshaders/iris/shaderpack/properties/PackDirectives;"
+            + "Lnet/irisshaders/iris/uniforms/FrameUpdateNotifier;)V";
+    private static final String COMMON_UNIFORMS_ADD_DRAW_DESC =
+        "(Lnet/irisshaders/iris/uniforms/buffer/DrawUniforms;)V";
+    private static final String SHADER_CREATOR_CREATE_DESC_1_11 =
         "(Lnet/irisshaders/iris/pipeline/WorldRenderingPipeline;Ljava/lang/String;Lnet/irisshaders/iris/pipeline/programs/ShaderKey;"
             + "Lnet/irisshaders/iris/shaderpack/programs/ProgramSource;Lnet/irisshaders/iris/shaderpack/loading/ProgramId;"
             + "Lnet/irisshaders/iris/gl/framebuffer/GlFramebuffer;Lnet/irisshaders/iris/gl/framebuffer/GlFramebuffer;"
+            + "Lnet/irisshaders/iris/gl/blending/AlphaTest;Lcom/mojang/renderpearl/api/vertex/VertexFormat;"
+            + "Lnet/irisshaders/iris/gl/state/ShaderAttributeInputs;Lnet/irisshaders/iris/uniforms/FrameUpdateNotifier;"
+            + "Lnet/irisshaders/iris/pipeline/IrisRenderingPipeline;Ljava/util/function/Supplier;Lnet/irisshaders/iris/gl/state/FogMode;"
+            + "ZZZZLnet/irisshaders/iris/uniforms/custom/CustomUniforms;Lnet/irisshaders/iris/pipeline/transform/Patch;)"
+            + "Lnet/irisshaders/iris/pipeline/programs/ShaderSupplier;";
+    private static final String SHADER_CREATOR_CREATE_DESC_1_12 =
+        "(Lnet/irisshaders/iris/pipeline/WorldRenderingPipeline;Ljava/lang/String;Lnet/irisshaders/iris/pipeline/programs/ShaderKey;"
+            + "Lnet/irisshaders/iris/shaderpack/programs/ProgramSource;Lnet/irisshaders/iris/shaderpack/loading/ProgramId;"
             + "Lnet/irisshaders/iris/gl/blending/AlphaTest;Lcom/mojang/renderpearl/api/vertex/VertexFormat;"
             + "Lnet/irisshaders/iris/gl/state/ShaderAttributeInputs;Lnet/irisshaders/iris/uniforms/FrameUpdateNotifier;"
             + "Lnet/irisshaders/iris/pipeline/IrisRenderingPipeline;Ljava/util/function/Supplier;Lnet/irisshaders/iris/gl/state/FogMode;"
@@ -94,6 +110,11 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
             + "Lit/unimi/dsi/fastutil/objects/Object2ObjectMap;Ljava/util/Set;)Ljava/util/Map;";
 
     private static Boolean irisSupported = null;
+    private static volatile boolean irisUsesFrameUniforms = false;
+
+    public static boolean usesIrisFrameUniforms() {
+        return irisUsesFrameUniforms;
+    }
 
     @Override
     public void onLoad(String mixinPackage) {
@@ -215,8 +236,13 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
                     && hasMethod(node, "destroyPipeline", "()V");
                 case "MixinIrisRenderingPipeline" -> matchesIrisRenderingPipeline(node);
                 case "MixinIrisLevelExtractor" -> matchesIrisLevelExtractor(node);
-                case "MixinIrisCommonUniforms" -> hasMethod(node, "addDynamicUniforms",
-                    "(Lnet/irisshaders/iris/gl/uniform/DynamicUniformHolder;Lnet/irisshaders/iris/gl/state/FogMode;)V");
+                case "MixinIrisCommonUniforms" -> {
+                    boolean matched = matchesIrisCommonUniforms(node);
+                    if (matched) {
+                        irisUsesFrameUniforms = isIrisFrameUniformsContract(node);
+                    }
+                    yield matched;
+                }
                 case "MixinIrisShaderCreator" -> matchesIrisShaderCreator(node);
                 case "MixinIrisHandRenderer" -> hasMethod(node, "canRender",
                     "(Lnet/minecraft/client/Camera;Lnet/minecraft/client/renderer/GameRenderer;)Z");
@@ -469,11 +495,28 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
             && hasMethod(node, "render", FWA_RENDER_DESC);
     }
 
+    static boolean matchesIrisCommonUniforms(ClassNode node) {
+        if (hasMethod(node, "addDynamicUniforms", COMMON_UNIFORMS_ADD_DYNAMIC_DESC)) {
+            return true;
+        }
+        return hasMethod(node, "addNonDynamicUniforms", COMMON_UNIFORMS_ADD_NON_DYNAMIC_DESC)
+            && hasMethod(node, "addDrawUniforms", COMMON_UNIFORMS_ADD_DRAW_DESC);
+    }
+
+    static boolean isIrisFrameUniformsContract(ClassNode node) {
+        return !hasMethod(node, "addDynamicUniforms", COMMON_UNIFORMS_ADD_DYNAMIC_DESC)
+            && hasMethod(node, "addNonDynamicUniforms", COMMON_UNIFORMS_ADD_NON_DYNAMIC_DESC)
+            && hasMethod(node, "addDrawUniforms", COMMON_UNIFORMS_ADD_DRAW_DESC);
+    }
+
     static boolean matchesIrisShaderCreator(ClassNode node) {
-        return invokes(node, "create", SHADER_CREATOR_CREATE_DESC,
-            TRANSFORM_PATCHER, "patchSodium", PATCH_SODIUM_DESC)
-            && invokes(node, "create", SHADER_CREATOR_CREATE_DESC,
-            TRANSFORM_PATCHER, "patchVanilla", PATCH_VANILLA_DESC);
+        return matchesIrisShaderCreatorDesc(node, SHADER_CREATOR_CREATE_DESC_1_11)
+            || matchesIrisShaderCreatorDesc(node, SHADER_CREATOR_CREATE_DESC_1_12);
+    }
+
+    private static boolean matchesIrisShaderCreatorDesc(ClassNode node, String createDesc) {
+        return invokes(node, "create", createDesc, TRANSFORM_PATCHER, "patchSodium", PATCH_SODIUM_DESC)
+            && invokes(node, "create", createDesc, TRANSFORM_PATCHER, "patchVanilla", PATCH_VANILLA_DESC);
     }
 
     static boolean matchesLevelRendererRender(ClassNode node) {

@@ -39,6 +39,15 @@ public interface IEGameRendererPortal {
     );
 
     /**
+     * Updates the Globals UBO's ScreenSize (and cameraPos) during main-target compositing when the active
+     * render target dimensions differ from {@code windowRenderState} (e.g. VR eye framebuffers), so
+     * {@code portal_view.fsh}'s {@code gl_FragCoord.xy / ScreenSize} maps exact normalized UVs.
+     */
+    void ip_updateGlobalSettingsScreenSize(
+        int targetWidth, int targetHeight, net.minecraft.world.phys.Vec3 cameraPos
+    );
+
+    /**
      * The client player switched dimension in the middle of a frame: re-tick the main camera's environment probe in the new
      * level at the new eye position and force the main lightmap to be re-extracted.
      */
