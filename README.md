@@ -6,8 +6,6 @@ See through portals, walk across dimensions with zero loading screens, and build
 
 ![See-through Nether portal in Minecraft with shaders](docs/images/immersive-portals-showcase.jpg)
 
-![See-through End portal in Minecraft with shaders](docs/images/stronghold-end-portal.jpg)
-
 ## Links
 
 - **Download on CurseForge:** https://www.curseforge.com/minecraft/mc-mods/ipc
