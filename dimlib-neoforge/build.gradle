@@ -1,0 +1,49 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev'
+}
+
+version = project.dimlib_mod_version + '+mc' + project.minecraft_version
+group = 'qouteall.dimlib'
+
+base {
+    archivesName = 'dimlib'
+}
+
+neoForge {
+    version = project.neoforge_version
+}
+
+dependencies {
+    compileOnly 'org.jetbrains:annotations:26.0.2'
+}
+
+tasks.named('compileJava', JavaCompile) {
+    source(project(':dimlib-common').sourceSets.main.allJava)
+}
+
+tasks.named('processResources', ProcessResources) {
+    from(project(':dimlib-common').sourceSets.main.resources)
+    def replaceProperties = [
+        version          : project.version,
+        minecraft_version: project.minecraft_version,
+        neoforge_version : project.neoforge_version
+    ]
+    inputs.properties replaceProperties
+    filesMatching('META-INF/neoforge.mods.toml') {
+        expand replaceProperties
+    }
+}
+
+java {
+    withSourcesJar()
+}
+
+tasks.named('sourcesJar', Jar) {
+    from(project(':dimlib-common').sourceSets.main.allSource)
+}
+
+jar {
+    from(project(':dimlib-common').file('LICENSE'))
+    archiveFileName = "dimlib-${project.version}-neoforge.jar"
+}

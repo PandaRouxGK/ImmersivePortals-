@@ -1,0 +1,33 @@
+modLoader = "javafml"
+loaderVersion = "[10,)"
+license = "CC0-1.0"
+issueTrackerURL = "https://github.com/iPortalTeam/DimLib/issues"
+
+[[mods]]
+modId = "dimlib"
+version = "${version}"
+displayName = "DimLib"
+displayURL = "https://github.com/iPortalTeam/DimLib"
+logoFile = "assets/dimlib/icon.png"
+authors = "qouteall"
+description = '''
+Adds the functionality of dynamically adding and removing dimensions.
+Also allows disabling the 'Experimental Settings not supported' warning screen.
+'''
+
+[[mixins]]
+config = "dimlib.mixins.json"
+
+[[dependencies.dimlib]]
+modId = "neoforge"
+type = "required"
+versionRange = "[26.3,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.dimlib]]
+modId = "minecraft"
+type = "required"
+versionRange = "[26.3,26.4)"
+ordering = "NONE"
+side = "BOTH"
