@@ -17,7 +17,6 @@ import qouteall.q_misc_util.my_util.LimitedLogger;
 
 public class PacketRedirectionClient {
     
-    public static final Minecraft client = Minecraft.getInstance();
     private static final LimitedLogger limitedLogger = new LimitedLogger(100);
     
     /**

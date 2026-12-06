@@ -26,8 +26,6 @@ import qouteall.imm_ptl.core.portal.PortalUtils;
 import java.util.function.Supplier;
 
 public class BlockManipulationClient {
-    private static final Minecraft client = Minecraft.getInstance();
-    
     public static ResourceKey<Level> remotePointedDim;
     public static HitResult remoteHitResult;
     
@@ -54,6 +52,7 @@ public class BlockManipulationClient {
     }
     
     public static void updatePointedBlock(float partialTick) {
+        Minecraft client = Minecraft.getInstance();
         if (client.gameMode == null || client.level == null || client.player == null) {
             return;
         }
@@ -89,6 +88,7 @@ public class BlockManipulationClient {
     }
     
     private static double getCurrentTargetDistance() {
+        Minecraft client = Minecraft.getInstance();
         Vec3 cameraPos = client.gameRenderer.mainCamera().position();
         
         if (hitResultIsMissedOrNull(client.hitResult)) {
@@ -113,6 +113,7 @@ public class BlockManipulationClient {
         double endDistance,
         Portal portal
     ) {
+        Minecraft client = Minecraft.getInstance();
         
         Vec3 from = portal.transformPoint(
             cameraPos.add(viewVector.scale(beginDistance))
@@ -218,6 +219,7 @@ public class BlockManipulationClient {
         
         return ClientWorldLoader.withSwitchedWorld(
             remoteWorld, () -> {
+                Minecraft client = Minecraft.getInstance();
                 HitResult originalHitResult = client.hitResult;
                 client.hitResult = effectiveHitResult;
                 try {

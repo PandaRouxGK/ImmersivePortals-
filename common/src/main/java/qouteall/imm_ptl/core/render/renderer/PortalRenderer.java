@@ -56,8 +56,6 @@ public abstract class PortalRenderer {
             }
         );
     
-    public static final Minecraft client = Minecraft.getInstance();
-    
     public abstract void onBeforeTranslucentRendering(Matrix4f modelView);
     
     public abstract void onAfterTranslucentRendering(Matrix4f modelView);
@@ -141,7 +139,7 @@ public abstract class PortalRenderer {
     }
     
     public static double getRenderRange() {
-        double range = client.options.getEffectiveRenderDistance() * 16;
+        double range = Minecraft.getInstance().options.getEffectiveRenderDistance() * 16;
         if (RenderStates.isLaggy || IPGlobal.reducedPortalRendering) {
             range = 16;
         }
@@ -196,7 +194,7 @@ public abstract class PortalRenderer {
     }
     
     private static int getPortalRenderDistance(Portal portal) {
-        int mcRenderDistance = client.options.getEffectiveRenderDistance();
+        int mcRenderDistance = Minecraft.getInstance().options.getEffectiveRenderDistance();
         
         if (portal.getScale() > 2) {
             double radiusBlocks = portal.getDestAreaRadiusEstimation() * 1.4;

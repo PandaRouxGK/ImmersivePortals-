@@ -142,6 +142,22 @@ public class ChunkVisibility {
         }
     }
     
+    public static Vec3 getIndirectPortalSearchPos(
+        boolean isGlobalPortal,
+        Vec3 transformedPlayerPos,
+        Vec3 portalDestPos
+    ) {
+        return isGlobalPortal ? transformedPlayerPos : portalDestPos;
+    }
+
+    public static int getIndirectPortalTargetRadius(int playerLoadDistance) {
+        return Math.max(2, playerLoadDistance / 3);
+    }
+
+    public static boolean shouldSkipIndirectLoading(PerformanceLevel serverPerfLevel) {
+        return serverPerfLevel == PerformanceLevel.bad;
+    }
+
     private static ChunkLoader getGeneralPortalIndirectLoader(
         ServerPlayer player,
         Vec3 transformedPos,
@@ -152,7 +168,7 @@ public class ChunkVisibility {
         if (portal.getIsGlobal()) {
             int renderDistance = Math.min(
                 IPGlobal.indirectLoadingRadiusCap,
-                loadDistance / 3
+                Math.max(2, loadDistance / 3)
             );
             return new ChunkLoader(
                 new DimensionalChunkPos(
@@ -169,7 +185,7 @@ public class ChunkVisibility {
                     ChunkPos.containing(BlockPos.containing(portal.getDestPos()))
                 ),
                 getCappedLoadingDistance(
-                    portal, player, loadDistance / 4
+                    portal, player, getIndirectPortalTargetRadius(loadDistance)
                 )
             );
         }
@@ -209,16 +225,22 @@ public class ChunkVisibility {
             func.accept(getGeneralDirectPortalLoader(player, portal));
     
             if (!isShrinkLoading()) {
+                Vec3 indirectSearchPos = getIndirectPortalSearchPos(
+                    portal.getIsGlobal(), transformedPlayerPos, portal.getDestPos()
+                );
                 List<Portal> indirectNearbyPortals = getNearbyPortals(
                     ((ServerLevel) destinationWorld),
-                    transformedPlayerPos,
+                    indirectSearchPos,
                     p -> p.broadcastToPlayer(player),
                     indirectVisiblePortalRangeChunks, 32
                 );
     
                 for (Portal innerPortal : indirectNearbyPortals) {
+                    Vec3 innerTransformedPos = innerPortal.getIsGlobal()
+                        ? innerPortal.transformPoint(transformedPlayerPos)
+                        : transformedPlayerPos;
                     func.accept(getGeneralPortalIndirectLoader(
-                        player, transformedPlayerPos, innerPortal
+                        player, innerTransformedPos, innerPortal
                     ));
                 }
             }
@@ -226,7 +248,7 @@ public class ChunkVisibility {
     }
     
     public static boolean isShrinkLoading() {
-        return ServerPerformanceMonitor.getLevel() != PerformanceLevel.good;
+        return shouldSkipIndirectLoading(ServerPerformanceMonitor.getLevel());
     }
     
 }

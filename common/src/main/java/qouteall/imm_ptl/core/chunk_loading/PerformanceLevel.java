@@ -60,13 +60,13 @@ public enum PerformanceLevel {
     
     public static int getIndirectVisiblePortalRangeChunks(PerformanceLevel level) {
         if (level == good) {
-            return 2;
+            return 4;
         }
         else if (level == medium) {
-            return 1;
+            return 2;
         }
         else {
-            return 0;
+            return 1;
         }
     }
     
