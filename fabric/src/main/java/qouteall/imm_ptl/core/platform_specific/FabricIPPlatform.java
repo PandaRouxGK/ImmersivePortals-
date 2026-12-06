@@ -162,10 +162,15 @@ public class FabricIPPlatform implements IPPlatform {
 
     @Override
     public boolean isProvidedByJarInJar() {
-        ModContainer modContainer = FabricLoader.getInstance()
-            .getModContainer("iportal")
-            .orElseThrow(() -> new RuntimeException("iportal mod not found"));
-        return modContainer.getContainingMod().isPresent();
+        try {
+            return FabricLoader.getInstance()
+                .getModContainer("iportal")
+                .map(modContainer -> modContainer.getContainingMod().isPresent())
+                .orElse(false);
+        }
+        catch (RuntimeException e) {
+            return false;
+        }
     }
 
     @Override

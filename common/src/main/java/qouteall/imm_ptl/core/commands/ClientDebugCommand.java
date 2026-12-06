@@ -53,8 +53,10 @@ import qouteall.imm_ptl.core.McHelper;
 import qouteall.imm_ptl.core.ducks.IEClientWorld;
 import qouteall.imm_ptl.core.ducks.IEEntity;
 import qouteall.imm_ptl.core.ducks.IEWorldRenderer;
+import net.minecraft.client.gui.screens.Screen;
 import qouteall.imm_ptl.core.platform_specific.IPConfig;
-import qouteall.imm_ptl.core.platform_specific.IPConfigGUI;
+import qouteall.imm_ptl.core.platform_specific.IPPlatform;
+import qouteall.imm_ptl.core.platform_specific.IPVanillaConfigScreen;
 import qouteall.imm_ptl.core.platform_specific.O_O;
 import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.imm_ptl.core.render.ForceMainThreadRebuild;
@@ -359,7 +361,7 @@ public class ClientDebugCommand {
                 Minecraft client = Minecraft.getInstance();
                 
                 IPGlobal.CLIENT_TASK_LIST.addTask(MyTaskList.oneShotTask(() -> {
-                    client.gui.setScreen(IPConfigGUI.createClothConfigScreen(null));
+                    client.gui.setScreen(createBestConfigScreen(null));
                 }));
                 return 0;
             })
@@ -908,5 +910,18 @@ public class ClientDebugCommand {
         IPConfig ipConfig = IPConfig.getConfig();
         ipConfig.enableUpdateNotification = false;
         ipConfig.saveConfigFile();
+    }
+
+    private static Screen createBestConfigScreen(Screen parent) {
+        if ("forge".equals(IPPlatform.get().getLoaderName())) {
+            return new IPVanillaConfigScreen(parent);
+        }
+        try {
+            Class<?> guiClass = Class.forName("qouteall.imm_ptl.core.platform_specific.IPConfigGUI");
+            return (Screen) guiClass.getMethod("createClothConfigScreen", Screen.class).invoke(null, parent);
+        }
+        catch (Throwable ignored) {
+            return new IPVanillaConfigScreen(parent);
+        }
     }
 }

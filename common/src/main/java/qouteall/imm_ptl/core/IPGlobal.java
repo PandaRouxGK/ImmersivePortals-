@@ -1,7 +1,6 @@
 package qouteall.imm_ptl.core;
 
 import com.google.gson.Gson;
-import me.shedaniel.autoconfig.ConfigHolder;
 import qouteall.dimlib.api.event.DimLibEvent;
 import net.minecraft.server.MinecraftServer;
 import qouteall.imm_ptl.core.platform_specific.IPConfig;
@@ -12,8 +11,6 @@ import qouteall.q_misc_util.my_util.MyTaskList;
 import java.util.function.Consumer;
 
 public class IPGlobal {
-    
-    public static ConfigHolder<IPConfig> configHolder;
     
     public static int maxNormalPortalRadius = 32;
     
