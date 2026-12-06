@@ -1,11 +1,8 @@
 package qouteall.imm_ptl.core;
 
 import com.mojang.logging.LogUtils;
-import me.shedaniel.autoconfig.AutoConfig;
-import me.shedaniel.autoconfig.serializer.GsonConfigSerializer;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.TicketType;
-import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EntityType;
 import org.slf4j.Logger;
 import qouteall.imm_ptl.core.block_manipulation.BlockManipulationServer;
@@ -145,12 +142,7 @@ public class IPModMain {
         }
         
         Helper.log("Loading Immersive Portals config");
-        IPGlobal.configHolder = AutoConfig.register(IPConfig.class, GsonConfigSerializer::new);
-        IPGlobal.configHolder.registerSaveListener((configHolder, ipConfig) -> {
-            ipConfig.onConfigChanged();
-            return InteractionResult.SUCCESS;
-        });
-        IPConfig ipConfig = IPConfig.getConfig();
+        IPConfig ipConfig = IPConfig.loadConfig();
         ipConfig.onConfigChanged();
     }
     

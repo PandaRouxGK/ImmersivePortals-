@@ -22,6 +22,7 @@ import qouteall.imm_ptl.core.IPMcHelper;
 import qouteall.imm_ptl.core.McHelper;
 import qouteall.imm_ptl.core.mixin.common.other_sync.IEServerConfigurationPacketListenerImpl;
 import qouteall.imm_ptl.core.platform_specific.IPConfig;
+import qouteall.imm_ptl.core.platform_specific.IPPlatform;
 import qouteall.imm_ptl.core.platform_specific.O_O;
 
 import java.util.function.Consumer;
@@ -72,7 +73,7 @@ public class ImmPtlNetworkConfig {
         @Override
         public void start(Consumer<Packet<?>> consumer) {
             consumer.accept(
-                new ClientboundCustomPayloadPacket(new S2CConfigStartPacket(
+                IPPlatform.get().createS2CPacket(new S2CConfigStartPacket(
                     immPtlVersion
                 ))
             );

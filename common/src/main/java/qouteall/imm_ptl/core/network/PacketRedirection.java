@@ -29,6 +29,7 @@ import qouteall.imm_ptl.core.McHelper;
 import qouteall.imm_ptl.core.api.PortalAPI;
 import qouteall.imm_ptl.core.ducks.IEWorld;
 import qouteall.imm_ptl.core.mixin.common.entity_sync.MixinServerGamePacketListenerImpl_Redirect;
+import qouteall.imm_ptl.core.platform_specific.IPPlatform;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -166,7 +167,7 @@ public class PacketRedirection {
             // which means changing it to subtype is fine
             
             return (Packet<ClientGamePacketListener>) (Packet)
-                new ClientboundCustomPayloadPacket(payload);
+                IPPlatform.get().createS2CPacket(payload);
         }
     }
     
@@ -181,7 +182,8 @@ public class PacketRedirection {
     // Note this doesn't consider bundle packet
     public static boolean isRedirectPacket(Packet<?> packet) {
         return packet instanceof ClientboundCustomPayloadPacket customPayloadPacket &&
-            customPayloadPacket.payload() instanceof Payload;
+            (customPayloadPacket.payload() instanceof Payload
+                || payloadId.equals(customPayloadPacket.payload().type().id()));
     }
     
     @SuppressWarnings({"unchecked", "ThreadLocalSetWithNull", "rawtypes"})

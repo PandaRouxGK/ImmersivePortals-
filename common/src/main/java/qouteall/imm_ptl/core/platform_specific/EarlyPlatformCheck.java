@@ -11,7 +11,7 @@ import java.util.Optional;
  * before mod entrypoints or ServiceLoader providers are initialized.
  * <p>
  * Uses reflection so {@code :common} compiles with zero compile-time dependency
- * on either Fabric Loader or NeoForge FML.
+ * on Fabric Loader, NeoForge FML, or MinecraftForge FML.
  */
 public final class EarlyPlatformCheck {
     private static final String MOD_ID = "immersive_portals";
@@ -26,6 +26,9 @@ public final class EarlyPlatformCheck {
         if (isNeoForgeEnvironment()) {
             return neoforgeIsModLoaded(modId);
         }
+        if (isForgeEnvironment()) {
+            return forgeIsModLoaded(modId);
+        }
         return false;
     }
 
@@ -35,6 +38,9 @@ public final class EarlyPlatformCheck {
         }
         if (isNeoForgeEnvironment()) {
             return neoforgeGetModVersion(modId);
+        }
+        if (isForgeEnvironment()) {
+            return forgeGetModVersion(modId);
         }
         return Optional.empty();
     }
@@ -52,6 +58,16 @@ public final class EarlyPlatformCheck {
     private static boolean isNeoForgeEnvironment() {
         try {
             Class.forName("net.neoforged.fml.loading.LoadingModList", false, EarlyPlatformCheck.class.getClassLoader());
+            return true;
+        }
+        catch (ClassNotFoundException e) {
+            return false;
+        }
+    }
+
+    private static boolean isForgeEnvironment() {
+        try {
+            Class.forName("net.minecraftforge.fml.loading.LoadingModList", false, EarlyPlatformCheck.class.getClassLoader());
             return true;
         }
         catch (ClassNotFoundException e) {
@@ -134,11 +150,53 @@ public final class EarlyPlatformCheck {
         }
     }
 
-    public static String normalizeNeoForgeModId(String modId) {
+    private static boolean forgeIsModLoaded(String modId) {
+        String normalized = normalizeForgeModId(modId);
+        try {
+            Class<?> listCls = Class.forName("net.minecraftforge.fml.loading.LoadingModList");
+            Object file = listCls.getMethod("getModFileById", String.class).invoke(null, normalized);
+            return file != null;
+        }
+        catch (Throwable e) {
+            return false;
+        }
+    }
+
+    private static Optional<String> forgeGetModVersion(String modId) {
+        String normalized = normalizeForgeModId(modId);
+        try {
+            Class<?> listCls = Class.forName("net.minecraftforge.fml.loading.LoadingModList");
+            Object modFileInfo = listCls.getMethod("getModFileById", String.class).invoke(null, normalized);
+            if (modFileInfo == null) {
+                return Optional.empty();
+            }
+            Object modsObj = modFileInfo.getClass().getMethod("getMods").invoke(modFileInfo);
+            if (modsObj instanceof Iterable<?> mods) {
+                for (Object modInfo : mods) {
+                    String id = (String) modInfo.getClass().getMethod("getModId").invoke(modInfo);
+                    if (normalized.equals(id)) {
+                        Object version = modInfo.getClass().getMethod("getVersion").invoke(modInfo);
+                        return Optional.ofNullable(version != null ? version.toString() : null);
+                    }
+                }
+            }
+            Object ver = modFileInfo.getClass().getMethod("versionString").invoke(modFileInfo);
+            return Optional.ofNullable(ver != null ? ver.toString() : null);
+        }
+        catch (Throwable e) {
+            return Optional.empty();
+        }
+    }
+
+    public static String normalizeForgeModId(String modId) {
         if ("iportal".equals(modId) || "imm_ptl_core".equals(modId) || "immersive_portals_core".equals(modId)) {
             return MOD_ID;
         }
         return modId;
+    }
+
+    public static String normalizeNeoForgeModId(String modId) {
+        return normalizeForgeModId(modId);
     }
 
     /**
