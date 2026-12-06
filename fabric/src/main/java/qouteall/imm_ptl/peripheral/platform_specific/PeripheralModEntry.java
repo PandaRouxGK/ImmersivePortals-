@@ -10,6 +10,9 @@ public class PeripheralModEntry implements ModInitializer {
     
     @Override
     public void onInitialize() {
+        PeripheralModMain.registerDataComponentTypes((id, ele) -> Registry.register(
+            BuiltInRegistries.DATA_COMPONENT_TYPE, id, ele
+        ));
         PeripheralModMain.registerBlocks((id, ele) -> Registry.register(
             BuiltInRegistries.BLOCK, id, ele
         ));
@@ -21,9 +24,6 @@ public class PeripheralModEntry implements ModInitializer {
         ));
         PeripheralModMain.registerBiomeSources((id, ele) -> Registry.register(
             BuiltInRegistries.BIOME_SOURCE, id, ele
-        ));
-        PeripheralModMain.registerDataComponentTypes((id, ele) -> Registry.register(
-            BuiltInRegistries.DATA_COMPONENT_TYPE, id, ele
         ));
         PeripheralModMain.registerCreativeTabs((id, ele) -> Registry.register(
             BuiltInRegistries.CREATIVE_MODE_TAB, id, ele

@@ -31,8 +31,7 @@ import java.util.function.Predicate;
 
 public class BreakableMirror extends Mirror {
     
-    public static final EntityType<BreakableMirror> ENTITY_TYPE =
-        createPortalEntityType("breakable_mirror", BreakableMirror::new);
+    public static EntityType<BreakableMirror> ENTITY_TYPE;
     
     @Nullable
     public IntBox wallArea;

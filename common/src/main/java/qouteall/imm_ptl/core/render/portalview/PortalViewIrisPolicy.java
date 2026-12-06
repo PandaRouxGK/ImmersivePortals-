@@ -62,6 +62,37 @@ public final class PortalViewIrisPolicy {
     }
 
     /**
+     * Whether portal view resources (Iris camera pipelines and/or pooled offscreen render targets)
+     * must be flushed before rendering this frame. Covers mid-session shader ON &harr; OFF toggles
+     * even when Iris' pipeline generation counter did not advance (e.g. optional Iris mixins inactive).
+     */
+    public static boolean shouldResetViewResourcesForShaderTransition(
+        boolean prevShaderPackFrame,
+        boolean currentShaderPackFrame,
+        boolean generationChanged,
+        boolean releasePending,
+        boolean irisResourcesAllocated
+    ) {
+        return prevShaderPackFrame != currentShaderPackFrame
+            || generationChanged
+            || releasePending
+            || (!currentShaderPackFrame && irisResourcesAllocated);
+    }
+
+    /**
+     * Whether the main {@code LevelRenderer}/{@code LevelExtractor} camera &amp; frustum state must be
+     * explicitly invalidated and restored after portal views finish because at least one view (such as
+     * a same-dimension portal or nested depth-2 view back into the player's dimension) rendered using
+     * {@code client.levelRenderer}.
+     */
+    public static boolean shouldRestoreMainRendererAfterViews(
+        boolean touchedMainRenderer,
+        boolean hasMainRenderer
+    ) {
+        return touchedMainRenderer && hasMainRenderer;
+    }
+
+    /**
      * Decides whether to render the opaque loading placeholder for a warmup frame instead of
      * synchronously compiling a brand-new Iris camera pipeline on the very first frame a portal
      * appears (or stacking multiple first-time compilations in one frame).

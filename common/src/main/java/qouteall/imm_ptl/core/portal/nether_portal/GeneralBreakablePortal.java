@@ -6,8 +6,7 @@ import qouteall.imm_ptl.core.portal.PortalPlaceholderBlock;
 
 public class GeneralBreakablePortal extends BreakablePortalEntity {
     
-    public static final EntityType<GeneralBreakablePortal> ENTITY_TYPE =
-        createPortalEntityType("general_breakable_portal", GeneralBreakablePortal::new);
+    public static EntityType<GeneralBreakablePortal> ENTITY_TYPE;
     
     public GeneralBreakablePortal(EntityType<?> entityType, Level world) {
         super(entityType, world);

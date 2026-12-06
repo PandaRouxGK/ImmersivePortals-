@@ -149,7 +149,7 @@ public class IPModMain {
     public static void registerBlocks(BiConsumer<Identifier, PortalPlaceholderBlock> regFunc) {
         regFunc.accept(
             McHelper.newResourceLocation("immersive_portals", "nether_portal_block"),
-            PortalPlaceholderBlock.instance
+            PortalPlaceholderBlock.initInstance()
         );
     }
     
@@ -165,47 +165,73 @@ public class IPModMain {
     }
 
     public static void registerEntityTypes(BiConsumer<Identifier, EntityType<?>> regFunc) {
-        
+        if (Portal.ENTITY_TYPE == null) {
+            Portal.ENTITY_TYPE = Portal.createPortalEntityType("portal", Portal::new);
+        }
         regFunc.accept(
             McHelper.newResourceLocation("immersive_portals", "portal"),
             Portal.ENTITY_TYPE
         );
         
+        if (NetherPortalEntity.ENTITY_TYPE == null) {
+            NetherPortalEntity.ENTITY_TYPE = Portal.createPortalEntityType("nether_portal_new", NetherPortalEntity::new);
+        }
         regFunc.accept(
             McHelper.newResourceLocation("immersive_portals", "nether_portal_new"),
             NetherPortalEntity.ENTITY_TYPE
         );
         
+        if (EndPortalEntity.ENTITY_TYPE == null) {
+            EndPortalEntity.ENTITY_TYPE = Portal.createPortalEntityType("end_portal", EndPortalEntity::new);
+        }
         regFunc.accept(
             McHelper.newResourceLocation("immersive_portals", "end_portal"),
             EndPortalEntity.ENTITY_TYPE
         );
         
+        if (Mirror.ENTITY_TYPE == null) {
+            Mirror.ENTITY_TYPE = Portal.createPortalEntityType("mirror", Mirror::new);
+        }
         regFunc.accept(
             McHelper.newResourceLocation("immersive_portals", "mirror"),
             Mirror.ENTITY_TYPE
         );
         
+        if (BreakableMirror.ENTITY_TYPE == null) {
+            BreakableMirror.ENTITY_TYPE = Portal.createPortalEntityType("breakable_mirror", BreakableMirror::new);
+        }
         regFunc.accept(
             McHelper.newResourceLocation("immersive_portals", "breakable_mirror"),
             BreakableMirror.ENTITY_TYPE
         );
         
+        if (GlobalTrackedPortal.ENTITY_TYPE == null) {
+            GlobalTrackedPortal.ENTITY_TYPE = Portal.createPortalEntityType("global_tracked_portal", GlobalTrackedPortal::new);
+        }
         regFunc.accept(
             McHelper.newResourceLocation("immersive_portals", "global_tracked_portal"),
             GlobalTrackedPortal.ENTITY_TYPE
         );
         
+        if (WorldWrappingPortal.ENTITY_TYPE == null) {
+            WorldWrappingPortal.ENTITY_TYPE = Portal.createPortalEntityType("border_portal", WorldWrappingPortal::new);
+        }
         regFunc.accept(
             McHelper.newResourceLocation("immersive_portals", "border_portal"),
             WorldWrappingPortal.ENTITY_TYPE
         );
         
+        if (VerticalConnectingPortal.ENTITY_TYPE == null) {
+            VerticalConnectingPortal.ENTITY_TYPE = Portal.createPortalEntityType("end_floor_portal", VerticalConnectingPortal::new);
+        }
         regFunc.accept(
             McHelper.newResourceLocation("immersive_portals", "end_floor_portal"),
             VerticalConnectingPortal.ENTITY_TYPE
         );
         
+        if (GeneralBreakablePortal.ENTITY_TYPE == null) {
+            GeneralBreakablePortal.ENTITY_TYPE = Portal.createPortalEntityType("general_breakable_portal", GeneralBreakablePortal::new);
+        }
         regFunc.accept(
             McHelper.newResourceLocation("immersive_portals", "general_breakable_portal"),
             GeneralBreakablePortal.ENTITY_TYPE
@@ -213,7 +239,7 @@ public class IPModMain {
         
         regFunc.accept(
             McHelper.newResourceLocation("immersive_portals", "loading_indicator"),
-            LoadingIndicatorEntity.entityType
+            LoadingIndicatorEntity.initEntityType()
         );
     }
 }

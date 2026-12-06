@@ -53,15 +53,22 @@ public class PortalPlaceholderBlock extends Block {
         10.0D
     );
     
-    public static final PortalPlaceholderBlock instance = new PortalPlaceholderBlock(
-        IPRegistryHelper.blockProps("nether_portal_block")
-            .noCollision()
-            .sound(SoundType.GLASS)
-            .strength(1.0f, 0)
-            .noOcclusion()
-            .noLootTable()
-            .lightLevel((s) -> 15)
-    );
+    public static PortalPlaceholderBlock instance;
+    
+    public static PortalPlaceholderBlock initInstance() {
+        if (instance == null) {
+            instance = new PortalPlaceholderBlock(
+                IPRegistryHelper.blockProps("nether_portal_block")
+                    .noCollision()
+                    .sound(SoundType.GLASS)
+                    .strength(1.0f, 0)
+                    .noOcclusion()
+                    .noLootTable()
+                    .lightLevel((s) -> 15)
+            );
+        }
+        return instance;
+    }
     
     public PortalPlaceholderBlock(Properties properties) {
         super(properties);

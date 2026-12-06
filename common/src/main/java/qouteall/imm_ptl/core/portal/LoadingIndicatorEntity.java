@@ -24,18 +24,24 @@ import net.minecraft.world.phys.Vec3;
 import qouteall.q_misc_util.my_util.IntBox;
 
 public class LoadingIndicatorEntity extends Entity {
-    public static final EntityType<LoadingIndicatorEntity> entityType =
-        EntityType.Builder.of(
-            (EntityType.EntityFactory<LoadingIndicatorEntity>) LoadingIndicatorEntity::new,
-            MobCategory.MISC
-        ).sized(1, 1)
-            .fireImmune()
-            .clientTrackingRange(6) // 96 blocks
-            .updateInterval(20)
-            .build(net.minecraft.resources.ResourceKey.create(
-                net.minecraft.core.registries.Registries.ENTITY_TYPE,
-                net.minecraft.resources.Identifier.fromNamespaceAndPath("immersive_portals", "loading_indicator")
-            ));
+    public static EntityType<LoadingIndicatorEntity> entityType;
+    
+    public static EntityType<LoadingIndicatorEntity> initEntityType() {
+        if (entityType == null) {
+            entityType = EntityType.Builder.of(
+                (EntityType.EntityFactory<LoadingIndicatorEntity>) LoadingIndicatorEntity::new,
+                MobCategory.MISC
+            ).sized(1, 1)
+                .fireImmune()
+                .clientTrackingRange(6) // 96 blocks
+                .updateInterval(20)
+                .build(net.minecraft.resources.ResourceKey.create(
+                    net.minecraft.core.registries.Registries.ENTITY_TYPE,
+                    net.minecraft.resources.Identifier.fromNamespaceAndPath("immersive_portals", "loading_indicator")
+                ));
+        }
+        return entityType;
+    }
     
     private static final EntityDataAccessor<Component> TEXT = SynchedEntityData.defineId(
         LoadingIndicatorEntity.class, EntityDataSerializers.COMPONENT
