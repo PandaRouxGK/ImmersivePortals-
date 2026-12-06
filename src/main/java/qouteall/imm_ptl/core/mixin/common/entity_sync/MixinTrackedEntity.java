@@ -96,42 +96,6 @@ public abstract class MixinTrackedEntity implements IETrackedEntity {
         );
     }
     
-    /**
-     * @author qouteall
-     * @reason managed by ImmPtl
-     * In vanilla, entity tracking updates when
-     * - {@link ChunkMap#move(ServerPlayer)}
-     *   When the player moves, the entities in curr dim except that player updates to that player,
-     *   and that player updates to all player in that dimension.
-     *   In ImmPtl, handled in {@link ImmPtlChunkTracking#tick(MinecraftServer)}
-     *
-     * - {@link ChunkMap#addEntity(Entity)}
-     *   When adding a new entity, it's updated to all players in curr dim.
-     *   When adding a new player, all entities (except the player) in curr dim updates to that player.
-     *   In ImmPtl, adding entity is handled in
-     *   {@link MixinChunkMap_E#redirectUpdatePlayers(ChunkMap.TrackedEntity, List)}
-     *   player login is handled in
-     *   {@link MixinPlayerList#onOnPlayerConnect(Connection, ServerPlayer, CommonListenerCookie, CallbackInfo)}
-     *
-     * - {@link ChunkMap#tick()}
-     *   If a player's section pos changes, all entities in curr dim updates to that player.
-     *   If an entity's section pos changes, it's updates to all players in that dimension.
-     *   In ImmPtl, handled in {@link ImmPtlChunkTracking#tick(MinecraftServer)}
-     */
-    @Overwrite
-    public void updatePlayer(ServerPlayer player) {
-        // nothing
-    }
-    
-    /**
-     * @author qouteall
-     * @reason managed by ImmPtl
-     */
-    @Overwrite
-    public void updatePlayers(List<ServerPlayer> list) {
-        // nothing
-    }
-    
     @Override
     public Entity ip_getEntity() {
         return entity;

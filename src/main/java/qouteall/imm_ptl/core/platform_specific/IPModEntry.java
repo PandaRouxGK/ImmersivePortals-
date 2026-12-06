@@ -4,8 +4,10 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
+import qouteall.imm_ptl.core.IPGlobal;
 import qouteall.imm_ptl.core.IPModMain;
 import qouteall.imm_ptl.core.compat.GravityChangerInterface;
+import qouteall.imm_ptl.core.compat.sable.SableSubLevelTransit;
 import qouteall.q_misc_util.Helper;
 
 public class IPModEntry implements ModInitializer {
@@ -35,6 +37,14 @@ public class IPModEntry implements ModInitializer {
         }
         else {
             Helper.log("Gravity API is not present");
+        }
+        
+        if (FabricLoader.getInstance().isModLoaded("sable")) {
+            IPGlobal.sablePresent = true;
+            SableSubLevelTransit.init();
+        }
+        else {
+            Helper.log("Sable is not present, sub-level portal transit is disabled");
         }
         
     }

@@ -61,11 +61,6 @@ public abstract class MixinGameRenderer_Portal implements IEGameRendererPortal {
     private net.minecraft.client.Camera mainCamera;
 
     @Shadow
-    private float spinningEffectTime;
-    @Shadow
-    private float spinningEffectSpeed;
-
-    @Shadow
     private void bobHurt(
         net.minecraft.client.renderer.state.level.CameraRenderState cameraState, com.mojang.blaze3d.vertex.PoseStack poseStack
     ) {
@@ -106,7 +101,7 @@ public abstract class MixinGameRenderer_Portal implements IEGameRendererPortal {
                 float skew = 5.0F / (spinningEffectIntensity * spinningEffectIntensity + 5.0F) - spinningEffectIntensity * 0.04F;
                 skew *= skew;
                 org.joml.Vector3f axis = new org.joml.Vector3f(0.0F, net.minecraft.util.Mth.SQRT_OF_TWO / 2.0F, net.minecraft.util.Mth.SQRT_OF_TWO / 2.0F);
-                float angle = (this.spinningEffectTime + worldPartialTicks * this.spinningEffectSpeed) * (float) (Math.PI / 180.0);
+                float angle = (float) Math.toRadians(player.getSpinningEffectAngle(worldPartialTicks));
                 result.rotate(angle, axis);
                 result.scale(1.0F / skew, 1.0F, 1.0F);
                 result.rotate(-angle, axis);
@@ -226,6 +221,12 @@ public abstract class MixinGameRenderer_Portal implements IEGameRendererPortal {
 
     @Override
     public void ip_onPlayerChangedDimension(net.minecraft.client.multiplayer.ClientLevel toWorld, net.minecraft.world.phys.Vec3 eyePos) {
+        // Sable keeps the ship of the previous level as the tracked sub-level; clear it now,
+        // before the next movement packet would be sent in that ship's plot coordinates.
+        if (qouteall.imm_ptl.core.IPGlobal.sablePresent) {
+            qouteall.imm_ptl.core.compat.sable.SableTransitClient.onPlayerChangedDimension(minecraft.player);
+        }
+        
         // The camera's environment probe (fog/sky/cloud colour, sun angle, lightmap factors) still holds the OLD level and
         // position and is only re-ticked in the next client tick: the first frame(s) in the new dimension were rendered with
         // the old dimension's values (Nether -> Overworld: SKY_COLOR 0 = black sky, dark red fog ending at 96, sky light 0).

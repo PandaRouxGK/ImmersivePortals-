@@ -51,6 +51,7 @@ import qouteall.imm_ptl.core.McHelper;
 import qouteall.imm_ptl.core.api.ImmPtlEntityExtension;
 import qouteall.imm_ptl.core.api.PortalAPI;
 import qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface;
+import qouteall.imm_ptl.core.compat.sable.SableSubLevelTransit;
 import qouteall.imm_ptl.core.mc_utils.IPEntityEventListenableEntity;
 import qouteall.imm_ptl.core.mc_utils.ServerTaskList;
 import qouteall.imm_ptl.core.mixin.common.entity_sync.MixinServerEntity;
@@ -720,6 +721,10 @@ public class Portal extends Entity implements
             return false;
         }
         if (entity instanceof Portal) {
+            return false;
+        }
+        // entities riding a Sable ship are teleported together with the ship
+        if (IPGlobal.sablePresent && SableSubLevelTransit.isTrackingSubLevel(entity)) {
             return false;
         }
         if (entity instanceof Player) {

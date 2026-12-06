@@ -45,6 +45,11 @@ public class IPGlobal {
     
     public static boolean lagAttackProof = true;
     
+    /**
+     * Set when Sable is loaded, so the portal code can call the sub-level compat hooks.
+     */
+    public static boolean sablePresent = false;
+    
     public static boolean doCheckGlError = true;
     
     public static boolean renderYourselfInPortal = true;

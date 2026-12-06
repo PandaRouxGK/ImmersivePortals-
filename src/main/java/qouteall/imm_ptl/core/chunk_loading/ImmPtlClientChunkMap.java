@@ -200,6 +200,20 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
             worldChunk.replaceWithPacketData(x, z, packetData);
         }
         catch (Exception e) {
+            if (qouteall.imm_ptl.core.IPGlobal.sablePresent &&
+                qouteall.imm_ptl.core.compat.sable.SableSubLevelTransit.isPlotChunk(
+                    worldChunk.getLevel(), worldChunk.getPos()
+                )
+            ) {
+                // Sable plot chunks have their own tracking path; a late or duplicated plot chunk
+                // must not turn into a network protocol error and disconnect the client.
+                LOGGER.warn(
+                    "Ignoring undecodable Sable plot chunk {} {}",
+                    worldChunk.getLevel().dimension().identifier(), worldChunk.getPos(), e
+                );
+                return;
+            }
+            
             LOGGER.error(
                 "Error deserializing chunk packet {} {}",
                 worldChunk.getLevel().dimension().identifier(),

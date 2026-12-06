@@ -114,6 +114,10 @@ public class IPModEntryClient implements ClientModInitializer {
         }
         
         IPModInfoChecking.initClient();
+        
+        if (FabricLoader.getInstance().isModLoaded("sable")) {
+            qouteall.imm_ptl.core.compat.sable.SableTransitClient.init();
+        }
     }
     
 }

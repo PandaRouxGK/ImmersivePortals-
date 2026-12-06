@@ -32,7 +32,6 @@ import qouteall.imm_ptl.core.miscellaneous.IPVanillaCopy;
 import qouteall.imm_ptl.core.portal.EndPortalEntity;
 import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.q_misc_util.Helper;
-import qouteall.q_misc_util.my_util.CountDownInt;
 
 @Mixin(Entity.class)
 public abstract class MixinEntity implements IEEntity, ImmPtlEntityExtension {
@@ -75,67 +74,7 @@ public abstract class MixinEntity implements IEEntity, ImmPtlEntityExtension {
     @Shadow
     private ChunkPos chunkPosition;
     
-    @Shadow @Final private static Logger LOGGER;
     @Shadow private @Nullable BlockState inBlockState;
-    @Unique
-    private static final CountDownInt IMM_PTL_LOG_COUNTER = new CountDownInt(20);
-    
-    @Redirect(
-        method = "Lnet/minecraft/world/entity/Entity;move(Lnet/minecraft/world/entity/MoverType;Lnet/minecraft/world/phys/Vec3;)V",
-        at = @At(
-            value = "INVOKE",
-            target = "Lnet/minecraft/world/entity/Entity;collide(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;"
-        )
-    )
-    private Vec3 redirectHandleCollisions(Entity entity, Vec3 attemptedMove) {
-        if (!IPGlobal.enableServerCollision) {
-            if (!entity.level().isClientSide()) {
-                if (entity instanceof Player) {
-                    return attemptedMove;
-                }
-                else {
-                    return Vec3.ZERO;
-                }
-            }
-        }
-        
-        if (attemptedMove.lengthSqr() > 60 * 60) {
-            // avoid loading too many chunks in collision calculation and lag the server
-            if (IMM_PTL_LOG_COUNTER.tryDecrement()) {
-                LOGGER.error(
-                    "[ImmPtl] Skipping collision calculation because entity moves too fast {} {} {}",
-                    entity, attemptedMove, entity.level().getGameTime(),
-                    new Throwable()
-                );
-            }
-            
-            return Vec3.ZERO;
-        }
-        
-        if (!IPGlobal.crossPortalCollision
-            || ip_portalCollisionHandler == null
-            || !ip_portalCollisionHandler.hasCollisionEntry()
-        ) {
-            Vec3 normalCollisionResult = collide(attemptedMove);
-            return normalCollisionResult;
-        }
-        
-        Vec3 result = ip_portalCollisionHandler.handleCollision(
-            (Entity) (Object) this, attemptedMove
-        );
-        
-        if (result.lengthSqr() > 20 * 20) {
-            if (IMM_PTL_LOG_COUNTER.tryDecrement()) {
-                LOGGER.error(
-                    "[ImmPtl] cross portal collision result too large {} {} {}",
-                    this, attemptedMove, result
-                );
-            }
-            return Vec3.ZERO;
-        }
-        
-        return result;
-    }
     
     //don't burn when jumping into end portal
     // TODO make it work for all portals

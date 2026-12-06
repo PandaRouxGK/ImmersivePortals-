@@ -26,6 +26,30 @@ public class IPMixinPlugin implements IMixinConfigPlugin {
                 return false;
             }
         }
+        
+        // Sable redirects Entity.move -> Entity.collide to add sub-level collision.
+        // Two redirects cannot target the same call: with Sable, the portal collision is
+        // applied inside Entity.collide instead (see MixinEntity_CollidePortal).
+        if (FabricLoader.getInstance().isModLoaded("sable")) {
+            if (mixinClassName.endsWith("MixinEntity_MoveCollision")) {
+                return false;
+            }
+            // Sable redirects Entity.position() inside TrackedEntity.updatePlayer
+            if (mixinClassName.endsWith("MixinTrackedEntity_SuppressVanilla")) {
+                return false;
+            }
+        }
+        else if (mixinClassName.endsWith("MixinEntity_CollidePortal")) {
+            return false;
+        }
+        
+        // this one targets a Sable class
+        if (!FabricLoader.getInstance().isModLoaded("sable")
+            && (mixinClassName.endsWith("MixinSubLevelInclusiveLevelEntityGetter")
+            || mixinClassName.endsWith("MixinSubLevelContainer_ClientAllocate"))) {
+            return false;
+        }
+        
         return true;
     }
     

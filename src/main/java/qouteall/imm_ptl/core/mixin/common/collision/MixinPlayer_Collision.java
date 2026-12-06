@@ -1,11 +1,13 @@
 package qouteall.imm_ptl.core.mixin.common.collision;
 
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Pose;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Overwrite;
+import org.spongepowered.asm.mixin.injection.At;
 import qouteall.imm_ptl.core.ducks.IEEntity;
 
 @SuppressWarnings("resource")
@@ -13,22 +15,27 @@ import qouteall.imm_ptl.core.ducks.IEEntity;
 public abstract class MixinPlayer_Collision {
     
     /**
-     * @author qouteall
-     * @reason mixin does not allow cancel in redirect
+     * Use the portal-aware collision box instead of the vanilla one.
+     *
+     * This used to be an {@code @Overwrite}; Sable also wraps this vanilla call, and an overwrite
+     * removes the instruction it targets. Wrapping keeps both mods compatible.
      */
-    @Overwrite
-    public boolean canPlayerFitWithinBlocksAndEntitiesWhen(Pose pose) {
-        LivingEntity this_ = (LivingEntity) (Object) this;
-        
-        AABB box = this_.getDimensions(pose).makeBoundingBox(this_.position());
-        AABB activeCollisionBox = ((IEEntity) this_).ip_getActiveCollisionBox(box);
+    @WrapOperation(
+        method = "canPlayerFitWithinBlocksAndEntitiesWhen",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/world/level/Level;noCollision(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/AABB;)Z"
+        )
+    )
+    private boolean ip_replaceCollisionBox(
+        Level level, Entity entity, AABB vanillaBox, Operation<Boolean> original
+    ) {
+        // the vanilla argument is already deflated by 1.0E-7
+        AABB activeCollisionBox = ((IEEntity) entity).ip_getActiveCollisionBox(vanillaBox.inflate(1.0E-7));
         if (activeCollisionBox == null) {
             return true;
         }
-        return this_.level().noCollision(
-            this_, activeCollisionBox.deflate(1.0E-7)
-            // TODO check the issue of wrongly crouch after going through a scaling portal
-            //  when head is touching ceiling because of floating point error
-        );
+        
+        return original.call(level, entity, activeCollisionBox.deflate(1.0E-7));
     }
 }

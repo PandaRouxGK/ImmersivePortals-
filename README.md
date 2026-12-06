@@ -1,3 +1,76 @@
+# Immersive Portals Continued — Sable sub-level transit
+
+This repository is a fork of [Immersive Portals Continued](https://github.com/TIGXR/ImmersivePortals-)
+(26.3 Fabric) with an integration for [Sable](https://github.com/ryanhcode/sable) sub-levels: a Sable
+ship (a moving block structure) can pass through a Nether/Overworld portal with its passengers.
+
+The transit is a **rigid hand-off**: when the ship's center crosses the portal plane, the ship is
+serialized with Sable's own format, allocated in a free plot of the destination level and loaded
+there. Its UUID, name, user data, pose and linear/angular velocities are preserved; entities standing
+on it (and players tracking it) are teleported with Immersive Portals' seamless player teleportation.
+The source ship is removed after the passengers have moved.
+
+## What the fork adds
+
+- `SableSubLevelTransit`: server-side detection of a sub-level crossing a portal plane and transfer
+  of the ship + cargo to the destination level.
+- `SableTransitClient`: clears the tracked sub-level on the client when the player changes dimension,
+  before the next movement packet is sent in the old ship's plot coordinates.
+- Conditional collision routing: when Sable is loaded, the cross-portal collision is applied from
+  `Entity.collide` instead of `Entity.move` (both mods target the same call).
+- Sable-compatible client plot allocation (`MixinSubLevelContainer_ClientAllocate`) and sub-level
+  inclusive entity getters.
+- A guard in IPC's client chunk storage: an undecodable Sable plot chunk received for a level the
+  client is leaving is ignored instead of disconnecting the client with a network protocol error.
+- A guard for Fabric's level-extraction listeners during portal views: listeners that require a
+  level state (Create's schematic/track/value-box overlays) are skipped instead of throwing a
+  NullPointerException every frame and leaving the portal view black.
+
+## Requirements
+
+- Minecraft **26.3**, Fabric Loader, Fabric API, Java **25**.
+- **Sable** `2.0.6` for 26.3 (fabric) at runtime, with its companion/Veil dependencies. Without Sable
+  the mod behaves like the upstream Immersive Portals Continued.
+- To build, the Sable port's build outputs must exist at the paths used by `build.gradle`:
+  `ports-26.3/sable/build/libs`, `ports-26.3/sable/companion/build/libs` and
+  `ports-26.3/veil/build/libs` (sibling directories of this repository in the workspace).
+  Alternatively, point the three `compileOnly files(...)` entries at your own Sable jars.
+
+## Build and install
+
+```bash
+cd mes-mods/ipc-sable
+./gradlew build -x test --no-daemon
+cp build/libs/immersive-portals-26.3.0-beta.1-mc26.3-fabric.jar <instance>/mods/
+```
+
+Install the Sable fabric jar in the same `mods` folder. No configuration is needed: the integration
+is enabled automatically when Sable is present (`Sable sub-level portal transit enabled` in the log).
+
+## In-game check
+
+1. Build a Nether portal frame (the 2×3 opening works; larger frames are fine) and light it.
+2. Assemble a Sable ship with `/sable assemble area <from> <to>` in front of the portal, on a floor
+   aligned with the opening.
+3. Stand on the ship, then push it through with
+   `/sable physics impulse @e linear 0 0 100 global` (or a translation).
+4. The log reports `Transferred sub-level <uuid> from ... to ... (N entities)`; the ship and the
+   player arrive at the mapped position on the other side, and the client stays connected.
+
+## Current limitations
+
+- Rigid hand-off only: the ship is fully on one side at a time. There is no physical straddle where
+  half the ship is in each dimension.
+- A ship that is linked to other sub-levels (jointed structures) is not transferred.
+- The ship must fit through the portal opening; a hull colliding with the frame stops at the frame.
+- An observer standing next to the portal does not see the ship through the portal view; Sable only
+  renders tracked sub-levels for the tracking player. The ship itself crosses correctly.
+- Dimension stacking and other IPC features are unchanged and out of scope for this fork.
+
+Upstream project and credits follow.
+
+---
+
 # Immersive Portals Continued
 
 > **The most up-to-date, actively maintained fork of Immersive Portals**, updated and stabilized for modern Minecraft (**26.2** & **26.3**) with Fabric, Blaze3D/RenderPearl, Sodium, and Iris support.

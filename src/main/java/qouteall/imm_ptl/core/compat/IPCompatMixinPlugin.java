@@ -110,6 +110,10 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
 
 
         FabricLoader fabricLoader = FabricLoader.getInstance();
+        // Fabric API is always present; this mixin guards level extraction listeners in portal views
+        if (mixinClassName.startsWith("qouteall.imm_ptl.core.compat.mixin.fabric_api.")) {
+            return true;
+        }
         if (mixinClassName.startsWith(IRIS_MIXIN_PACKAGE)) {
             return shouldApplyIrisMixin(targetClassName, mixinClassName);
         }
