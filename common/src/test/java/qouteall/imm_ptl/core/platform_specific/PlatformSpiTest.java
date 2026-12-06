@@ -3,6 +3,7 @@ package qouteall.imm_ptl.core.platform_specific;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 import qouteall.dimlib.api.event.DimLibEvent;
+import qouteall.imm_ptl.core.platform_specific.test_impl.PrivateLoaderApiFixture;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -11,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PlatformSpiTest {
@@ -56,5 +58,37 @@ class PlatformSpiTest {
         assertEquals("immersive_portals", EarlyPlatformCheck.normalizeNeoForgeModId("iportal"));
         assertEquals("immersive_portals", EarlyPlatformCheck.normalizeNeoForgeModId("imm_ptl_core"));
         assertEquals("sodium", EarlyPlatformCheck.normalizeNeoForgeModId("sodium"));
+    }
+
+    @Test
+    void earlyPlatformCheckReflectsThroughPublicInterfacesNotPackagePrivateImpls() throws Exception {
+        Object fabricContainer = PrivateLoaderApiFixture.newPrivateFabricContainer("1.11.7+mc26.3");
+        // Confirm the fixture actually triggers IllegalAccessException when invoked on concrete impl class
+        assertThrows(
+            IllegalAccessException.class,
+            () -> fabricContainer.getClass().getMethod("getMetadata").invoke(fabricContainer)
+        );
+        String fabricVer = EarlyPlatformCheck.extractFabricFriendlyVersion(
+            fabricContainer,
+            PrivateLoaderApiFixture.FakeModContainer.class,
+            PrivateLoaderApiFixture.FakeModMetadata.class,
+            PrivateLoaderApiFixture.FakeVersion.class
+        );
+        assertEquals("1.11.7+mc26.3", fabricVer);
+        assertTrue(EarlyPlatformCheck.isVersionInRange(fabricVer, ">=1.11.0 <1.13.0"));
+
+        Object fmlFileInfo = PrivateLoaderApiFixture.newPrivateFmlModFileInfo("iris", "1.12.3+26.3-neoforge");
+        assertThrows(
+            IllegalAccessException.class,
+            () -> fmlFileInfo.getClass().getMethod("getMods").invoke(fmlFileInfo)
+        );
+        String fmlVer = EarlyPlatformCheck.extractFmlModVersion(
+            fmlFileInfo,
+            "iris",
+            PrivateLoaderApiFixture.FakeModFileInfo.class,
+            PrivateLoaderApiFixture.FakeModInfo.class
+        );
+        assertEquals("1.12.3+26.3-neoforge", fmlVer);
+        assertTrue(EarlyPlatformCheck.isVersionInRange(fmlVer, ">=1.11.0 <1.13.0"));
     }
 }

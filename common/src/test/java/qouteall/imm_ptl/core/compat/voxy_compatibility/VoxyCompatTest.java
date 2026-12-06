@@ -172,4 +172,14 @@ class VoxyCompatTest {
             )
         );
     }
+
+    @Test
+    void detectsMidSessionShaderStateTransitionsForImmediateVoxyShutdown() {
+        assertFalse(VoxyCompat.didShaderStateTransition(null, false));
+        assertFalse(VoxyCompat.didShaderStateTransition(null, true));
+        assertFalse(VoxyCompat.didShaderStateTransition(false, false));
+        assertFalse(VoxyCompat.didShaderStateTransition(true, true));
+        assertTrue(VoxyCompat.didShaderStateTransition(true, false), "Shaders ON -> OFF must flush Voxy warm renderers");
+        assertTrue(VoxyCompat.didShaderStateTransition(false, true), "Shaders OFF -> ON must flush Voxy warm renderers");
+    }
 }

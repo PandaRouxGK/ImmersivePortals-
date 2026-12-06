@@ -26,8 +26,7 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 public class WorldWrappingPortal extends GlobalTrackedPortal {
-    public static final EntityType<WorldWrappingPortal> ENTITY_TYPE =
-        createPortalEntityType("border_portal", WorldWrappingPortal::new);
+    public static EntityType<WorldWrappingPortal> ENTITY_TYPE;
     
     public boolean isInward = true;
     public int zoneId = -1;

@@ -21,16 +21,16 @@ public class IPModEntry implements ModInitializer {
     public void onInitialize() {
         registerFabricNetworking();
 
-        IPModMain.init();
-        RequiemCompat.init();
-
         IPModMain.registerTicketTypes(
             (id, ticketType) -> Registry.register(BuiltInRegistries.TICKET_TYPE, id, ticketType)
         );
+        IPModMain.registerBlocks((id, obj) -> Registry.register(BuiltInRegistries.BLOCK, id, obj));
         IPModMain.registerEntityTypes(
             (id, entityType) -> Registry.register(BuiltInRegistries.ENTITY_TYPE, id, entityType)
         );
-        IPModMain.registerBlocks((id, obj) -> Registry.register(BuiltInRegistries.BLOCK, id, obj));
+
+        IPModMain.init();
+        RequiemCompat.init();
 
         if (FabricLoader.getInstance().isModLoaded("dimthread")) {
             O_O.isDimensionalThreadingPresent = true;

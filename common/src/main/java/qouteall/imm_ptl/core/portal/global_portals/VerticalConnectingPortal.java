@@ -15,8 +15,7 @@ import qouteall.q_misc_util.my_util.DQuaternion;
 import java.util.function.Predicate;
 
 public class VerticalConnectingPortal extends GlobalTrackedPortal {
-    public static final EntityType<VerticalConnectingPortal> ENTITY_TYPE =
-        createPortalEntityType("end_floor_portal", VerticalConnectingPortal::new);
+    public static EntityType<VerticalConnectingPortal> ENTITY_TYPE;
     
     public static enum ConnectorType {
         ceil, floor

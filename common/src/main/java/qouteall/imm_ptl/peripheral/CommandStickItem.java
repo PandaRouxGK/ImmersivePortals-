@@ -91,9 +91,16 @@ public class CommandStickItem extends Item {
         BUILT_IN_COMMAND_STICK_TYPES.put(data.command, data);
     }
     
-    public static final CommandStickItem instance = new CommandStickItem(
-        IPRegistryHelper.itemProps("command_stick")
-    );
+    public static CommandStickItem instance;
+    
+    public static CommandStickItem initInstance() {
+        if (instance == null) {
+            instance = new CommandStickItem(
+                IPRegistryHelper.itemProps("command_stick")
+            );
+        }
+        return instance;
+    }
     
     public CommandStickItem(Properties settings) {
         super(settings);

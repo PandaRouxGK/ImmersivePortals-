@@ -29,24 +29,11 @@ import java.util.function.BiConsumer;
 
 public class PeripheralModMain {
     
-    public static final Block portalHelperBlock =
-        new Block(IPRegistryHelper.blockProps("portal_helper").noOcclusion().isRedstoneConductor((a, b, c) -> false));
+    public static Block portalHelperBlock;
     
-    public static final BlockItem portalHelperBlockItem =
-        new PortalHelperItem(PeripheralModMain.portalHelperBlock, IPRegistryHelper.itemProps("portal_helper").useBlockDescriptionPrefix());
+    public static BlockItem portalHelperBlockItem;
     
-    public static final CreativeModeTab TAB =
-        CreativeModeTab.builder(CreativeModeTab.Row.TOP, 0)
-            .icon(() -> new ItemStack(PortalWandItem.instance))
-            .title(Component.translatable("imm_ptl.item_group"))
-            .displayItems((enabledFeatures, entries) -> {
-                PortalWandItem.addIntoCreativeTag(entries);
-                
-                CommandStickItem.addIntoCreativeTag(entries);
-                
-                entries.accept(PeripheralModMain.portalHelperBlockItem);
-            })
-            .build();
+    public static CreativeModeTab TAB;
     
     public static void initClient() {
         IPOuterClientMisc.initClient();
@@ -78,6 +65,15 @@ public class PeripheralModMain {
     }
     
     public static void registerItems(BiConsumer<Identifier, Item> regFunc) {
+        if (portalHelperBlock == null) {
+            throw new IllegalStateException("PeripheralModMain.registerBlocks must run before registerItems");
+        }
+        if (portalHelperBlockItem == null) {
+            portalHelperBlockItem = new PortalHelperItem(
+                portalHelperBlock,
+                IPRegistryHelper.itemProps("portal_helper").useBlockDescriptionPrefix()
+            );
+        }
         regFunc.accept(
             McHelper.newResourceLocation("immersive_portals", "portal_helper"),
             portalHelperBlockItem
@@ -85,16 +81,21 @@ public class PeripheralModMain {
         
         regFunc.accept(
             McHelper.newResourceLocation("immersive_portals:command_stick"),
-            CommandStickItem.instance
+            CommandStickItem.initInstance()
         );
         
         regFunc.accept(
             McHelper.newResourceLocation("immersive_portals:portal_wand"),
-            PortalWandItem.instance
+            PortalWandItem.initInstance()
         );
     }
     
     public static void registerBlocks(BiConsumer<Identifier, Block> regFunc) {
+        if (portalHelperBlock == null) {
+            portalHelperBlock = new Block(
+                IPRegistryHelper.blockProps("portal_helper").noOcclusion().isRedstoneConductor((a, b, c) -> false)
+            );
+        }
         regFunc.accept(
             McHelper.newResourceLocation("immersive_portals", "portal_helper"),
             portalHelperBlock
@@ -139,6 +140,19 @@ public class PeripheralModMain {
     public static void registerCreativeTabs(
         BiConsumer<Identifier, CreativeModeTab> regFunc
     ) {
+        if (TAB == null) {
+            TAB = CreativeModeTab.builder(CreativeModeTab.Row.TOP, 0)
+                .icon(() -> new ItemStack(PortalWandItem.instance))
+                .title(Component.translatable("imm_ptl.item_group"))
+                .displayItems((enabledFeatures, entries) -> {
+                    PortalWandItem.addIntoCreativeTag(entries);
+                    
+                    CommandStickItem.addIntoCreativeTag(entries);
+                    
+                    entries.accept(PeripheralModMain.portalHelperBlockItem);
+                })
+                .build();
+        }
         regFunc.accept(
             McHelper.newResourceLocation("immersive_portals", "general"),
             TAB

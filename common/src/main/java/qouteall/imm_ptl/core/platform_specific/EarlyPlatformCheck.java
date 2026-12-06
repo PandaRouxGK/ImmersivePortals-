@@ -1,6 +1,8 @@
 package qouteall.imm_ptl.core.platform_specific;
 
 import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.lang.reflect.Method;
 import java.util.Optional;
@@ -10,10 +12,12 @@ import java.util.Optional;
  * {@link org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin}
  * before mod entrypoints or ServiceLoader providers are initialized.
  * <p>
- * Uses reflection so {@code :common} compiles with zero compile-time dependency
- * on Fabric Loader, NeoForge FML, or MinecraftForge FML.
+ * Uses reflection strictly against public API interfaces (never concrete package-private
+ * implementation classes like Fabric's {@code V1ModMetadata}) so {@code :common} compiles
+ * with zero compile-time dependency on Fabric Loader, NeoForge FML, or MinecraftForge FML.
  */
 public final class EarlyPlatformCheck {
+    private static final Logger LOGGER = LoggerFactory.getLogger("EarlyPlatformCheck");
     private static final String MOD_ID = "immersive_portals";
 
     private EarlyPlatformCheck() {
@@ -89,19 +93,40 @@ public final class EarlyPlatformCheck {
     private static Optional<String> fabricGetModVersion(String modId) {
         try {
             Class<?> loaderCls = Class.forName("net.fabricmc.loader.api.FabricLoader");
+            Class<?> containerIface = Class.forName("net.fabricmc.loader.api.ModContainer");
+            Class<?> metadataIface = Class.forName("net.fabricmc.loader.api.metadata.ModMetadata");
+            Class<?> versionIface = Class.forName("net.fabricmc.loader.api.Version");
             Object loader = loaderCls.getMethod("getInstance").invoke(null);
             Optional<?> container = (Optional<?>) loaderCls.getMethod("getModContainer", String.class).invoke(loader, modId);
             if (container.isEmpty()) {
                 return Optional.empty();
             }
-            Object metadata = container.get().getClass().getMethod("getMetadata").invoke(container.get());
-            Object version = metadata.getClass().getMethod("getVersion").invoke(metadata);
-            Method getFriendly = version.getClass().getMethod("getFriendlyString");
-            return Optional.ofNullable((String) getFriendly.invoke(version));
+            return Optional.ofNullable(
+                extractFabricFriendlyVersion(container.get(), containerIface, metadataIface, versionIface)
+            );
         }
         catch (Throwable e) {
+            LOGGER.warn("Failed to query Fabric mod version for '{}': {}", modId, e.toString(), e);
             return Optional.empty();
         }
+    }
+
+    static @Nullable String extractFabricFriendlyVersion(
+        Object container,
+        Class<?> containerIface,
+        Class<?> metadataIface,
+        Class<?> versionIface
+    ) throws ReflectiveOperationException {
+        Object metadata = containerIface.getMethod("getMetadata").invoke(container);
+        if (metadata == null) {
+            return null;
+        }
+        Object version = metadataIface.getMethod("getVersion").invoke(metadata);
+        if (version == null) {
+            return null;
+        }
+        Method getFriendly = versionIface.getMethod("getFriendlyString");
+        return (String) getFriendly.invoke(version);
     }
 
     private static boolean neoforgeIsModLoaded(String modId) {
@@ -116,6 +141,7 @@ public final class EarlyPlatformCheck {
             return file != null;
         }
         catch (Throwable e) {
+            LOGGER.warn("Failed to check NeoForge mod presence for '{}': {}", modId, e.toString());
             return false;
         }
     }
@@ -124,6 +150,8 @@ public final class EarlyPlatformCheck {
         String normalized = normalizeNeoForgeModId(modId);
         try {
             Class<?> listCls = Class.forName("net.neoforged.fml.loading.LoadingModList");
+            Class<?> modFileInfoIface = Class.forName("net.neoforged.neoforgespi.language.IModFileInfo");
+            Class<?> modInfoIface = Class.forName("net.neoforged.neoforgespi.language.IModInfo");
             Object list = listCls.getMethod("get").invoke(null);
             if (list == null) {
                 return Optional.empty();
@@ -132,20 +160,12 @@ public final class EarlyPlatformCheck {
             if (modFileInfo == null) {
                 return Optional.empty();
             }
-            Object modsObj = modFileInfo.getClass().getMethod("getMods").invoke(modFileInfo);
-            if (modsObj instanceof Iterable<?> mods) {
-                for (Object modInfo : mods) {
-                    String id = (String) modInfo.getClass().getMethod("getModId").invoke(modInfo);
-                    if (normalized.equals(id)) {
-                        Object version = modInfo.getClass().getMethod("getVersion").invoke(modInfo);
-                        return Optional.ofNullable(version != null ? version.toString() : null);
-                    }
-                }
-            }
-            Object ver = modFileInfo.getClass().getMethod("versionString").invoke(modFileInfo);
-            return Optional.ofNullable(ver != null ? ver.toString() : null);
+            return Optional.ofNullable(
+                extractFmlModVersion(modFileInfo, normalized, modFileInfoIface, modInfoIface)
+            );
         }
         catch (Throwable e) {
+            LOGGER.warn("Failed to query NeoForge mod version for '{}': {}", modId, e.toString(), e);
             return Optional.empty();
         }
     }
@@ -158,6 +178,7 @@ public final class EarlyPlatformCheck {
             return file != null;
         }
         catch (Throwable e) {
+            LOGGER.warn("Failed to check Forge mod presence for '{}': {}", modId, e.toString());
             return false;
         }
     }
@@ -166,26 +187,42 @@ public final class EarlyPlatformCheck {
         String normalized = normalizeForgeModId(modId);
         try {
             Class<?> listCls = Class.forName("net.minecraftforge.fml.loading.LoadingModList");
+            Class<?> modFileInfoIface = Class.forName("net.minecraftforge.forgespi.language.IModFileInfo");
+            Class<?> modInfoIface = Class.forName("net.minecraftforge.forgespi.language.IModInfo");
             Object modFileInfo = listCls.getMethod("getModFileById", String.class).invoke(null, normalized);
             if (modFileInfo == null) {
                 return Optional.empty();
             }
-            Object modsObj = modFileInfo.getClass().getMethod("getMods").invoke(modFileInfo);
-            if (modsObj instanceof Iterable<?> mods) {
-                for (Object modInfo : mods) {
-                    String id = (String) modInfo.getClass().getMethod("getModId").invoke(modInfo);
-                    if (normalized.equals(id)) {
-                        Object version = modInfo.getClass().getMethod("getVersion").invoke(modInfo);
-                        return Optional.ofNullable(version != null ? version.toString() : null);
-                    }
-                }
-            }
-            Object ver = modFileInfo.getClass().getMethod("versionString").invoke(modFileInfo);
-            return Optional.ofNullable(ver != null ? ver.toString() : null);
+            return Optional.ofNullable(
+                extractFmlModVersion(modFileInfo, normalized, modFileInfoIface, modInfoIface)
+            );
         }
         catch (Throwable e) {
+            LOGGER.warn("Failed to query Forge mod version for '{}': {}", modId, e.toString(), e);
             return Optional.empty();
         }
+    }
+
+    static @Nullable String extractFmlModVersion(
+        Object modFileInfo,
+        String normalizedModId,
+        Class<?> modFileInfoIface,
+        Class<?> modInfoIface
+    ) throws ReflectiveOperationException {
+        Object modsObj = modFileInfoIface.getMethod("getMods").invoke(modFileInfo);
+        if (modsObj instanceof Iterable<?> mods) {
+            Method getModId = modInfoIface.getMethod("getModId");
+            Method getVersion = modInfoIface.getMethod("getVersion");
+            for (Object modInfo : mods) {
+                String id = (String) getModId.invoke(modInfo);
+                if (normalizedModId.equals(id)) {
+                    Object version = getVersion.invoke(modInfo);
+                    return version != null ? version.toString() : null;
+                }
+            }
+        }
+        Object ver = modFileInfoIface.getMethod("versionString").invoke(modFileInfo);
+        return ver != null ? ver.toString() : null;
     }
 
     public static String normalizeForgeModId(String modId) {

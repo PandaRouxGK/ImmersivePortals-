@@ -54,8 +54,7 @@ public class NetherPortalEntity extends BreakablePortalEntity {
     );
     
     
-    public static final EntityType<NetherPortalEntity> ENTITY_TYPE =
-        createPortalEntityType("nether_portal_new", NetherPortalEntity::new);
+    public static EntityType<NetherPortalEntity> ENTITY_TYPE;
     
     public NetherPortalEntity(EntityType<?> entityType, Level world) {
         super(entityType, world);

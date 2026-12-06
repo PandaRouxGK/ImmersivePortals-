@@ -178,4 +178,27 @@ class PortalViewIrisLifecycleTest {
         assertEquals(640, PortalViewIrisPolicy.scaledDimension(2560, 10));
         assertEquals(1, PortalViewIrisPolicy.scaledDimension(1, 25));
     }
+
+    @Test
+    void shaderStateToggleResetsViewResourcesEvenWithoutGenerationBump() {
+        // Steady-state vanilla (OFF -> OFF) or steady shaders (ON -> ON): no reset
+        assertFalse(PortalViewIrisPolicy.shouldResetViewResourcesForShaderTransition(false, false, false, false, false));
+        assertFalse(PortalViewIrisPolicy.shouldResetViewResourcesForShaderTransition(true, true, false, false, true));
+
+        // Mid-session shader toggle ON -> OFF: MUST reset even if generationChanged == false and irisResourcesAllocated == false
+        assertTrue(PortalViewIrisPolicy.shouldResetViewResourcesForShaderTransition(true, false, false, false, false));
+        // Mid-session shader toggle OFF -> ON: MUST reset pooled vanilla targets
+        assertTrue(PortalViewIrisPolicy.shouldResetViewResourcesForShaderTransition(false, true, false, false, false));
+        // Generation change or pending release or leftover Iris allocations while OFF
+        assertTrue(PortalViewIrisPolicy.shouldResetViewResourcesForShaderTransition(true, true, true, false, false));
+        assertTrue(PortalViewIrisPolicy.shouldResetViewResourcesForShaderTransition(false, false, false, true, false));
+        assertTrue(PortalViewIrisPolicy.shouldResetViewResourcesForShaderTransition(false, false, false, false, true));
+    }
+
+    @Test
+    void restoresMainRendererOnlyWhenPortalViewTouchedIt() {
+        assertFalse(PortalViewIrisPolicy.shouldRestoreMainRendererAfterViews(false, true));
+        assertFalse(PortalViewIrisPolicy.shouldRestoreMainRendererAfterViews(true, false));
+        assertTrue(PortalViewIrisPolicy.shouldRestoreMainRendererAfterViews(true, true));
+    }
 }
