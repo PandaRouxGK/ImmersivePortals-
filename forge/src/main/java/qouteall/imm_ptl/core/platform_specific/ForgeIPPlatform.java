@@ -259,7 +259,12 @@ public class ForgeIPPlatform implements IPPlatform {
 
     @Override
     public boolean allowTeleportingEntity(Entity entity, Portal portal) {
-        return ForgeEventFactory.onTravelToDimension(entity, portal.getDestDim());
+        // Forge EventBus 7: CancellableEventBus.post(...) returns true when cancelled, false when allowed.
+        return isTravelAllowed(ForgeEventFactory.onTravelToDimension(entity, portal.getDestDim()));
+    }
+
+    public static boolean isTravelAllowed(boolean travelEventCancelled) {
+        return !travelEventCancelled;
     }
 
     @Override

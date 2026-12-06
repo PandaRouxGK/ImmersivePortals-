@@ -12,11 +12,17 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.PacketType;
 import net.minecraft.network.protocol.common.CommonPacketTypes;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.metadata.pack.PackFormat;
 import net.minecraft.server.packs.repository.PackCompatibility;
 import net.minecraft.util.InclusiveRange;
+import net.minecraft.world.level.Level;
+import net.minecraftforge.event.ForgeEventFactory;
+import net.minecraftforge.event.entity.EntityTravelToDimensionEvent;
+import net.minecraftforge.eventbus.api.listener.EventListener;
 import net.minecraftforge.jarjar.metadata.Metadata;
 import net.minecraftforge.jarjar.metadata.MetadataIOHandler;
 import org.junit.jupiter.api.Test;
@@ -28,6 +34,7 @@ import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TypeInsnNode;
 import qouteall.dimlib.DimLibForgeClient;
+import qouteall.imm_ptl.core.platform_specific.ForgeIPPlatform;
 import qouteall.imm_ptl.core.platform_specific.IPPlatform;
 
 import java.io.IOException;
@@ -291,5 +298,65 @@ class ForgeMetadataTest {
             playClientboundProcessorCalls,
             "All 5 non-redirected clientbound play payloads in ImmersivePortalsForge.CHANNEL must use enqueueClientPlayPayload"
         );
+    }
+
+    @Test
+    void forgeAllowTeleportingEntityInvertsCancelledEventPolarity() throws IOException {
+        assertTrue(
+            ForgeIPPlatform.isTravelAllowed(false),
+            "Uncancelled EntityTravelToDimensionEvent (post() == false) must allow portal teleportation"
+        );
+        assertFalse(
+            ForgeIPPlatform.isTravelAllowed(true),
+            "Cancelled EntityTravelToDimensionEvent (post() == true) must block portal teleportation"
+        );
+
+        // Verify live Forge EventBus 7 polarity directly via ForgeEventFactory.onTravelToDimension
+        ResourceKey<Level> netherDim = ResourceKey.create(
+            Registries.DIMENSION, Identifier.withDefaultNamespace("the_nether")
+        );
+        assertTrue(
+            ForgeIPPlatform.isTravelAllowed(ForgeEventFactory.onTravelToDimension(null, netherDim)),
+            "Uncancelled ForgeEventFactory.onTravelToDimension must permit travel"
+        );
+        EventListener cancelListener = EntityTravelToDimensionEvent.BUS.addListener(event -> true);
+        try {
+            assertFalse(
+                ForgeIPPlatform.isTravelAllowed(ForgeEventFactory.onTravelToDimension(null, netherDim)),
+                "Cancelled ForgeEventFactory.onTravelToDimension must block travel"
+            );
+        }
+        finally {
+            EntityTravelToDimensionEvent.BUS.removeListener(cancelListener);
+        }
+
+        // Bytecode check: ForgeIPPlatform.allowTeleportingEntity must pass onTravelToDimension through isTravelAllowed
+        try (InputStream is = getClass().getClassLoader().getResourceAsStream(
+            "qouteall/imm_ptl/core/platform_specific/ForgeIPPlatform.class"
+        )) {
+            assertNotNull(is);
+            ClassNode node = new ClassNode();
+            new ClassReader(is).accept(node, 0);
+            boolean calledOnTravel = false;
+            boolean calledIsTravelAllowed = false;
+            for (MethodNode m : node.methods) {
+                if (m.name.equals("allowTeleportingEntity")) {
+                    for (AbstractInsnNode insn : m.instructions) {
+                        if (insn instanceof MethodInsnNode mi) {
+                            if (mi.owner.equals("net/minecraftforge/event/ForgeEventFactory")
+                                && mi.name.equals("onTravelToDimension")) {
+                                calledOnTravel = true;
+                            }
+                            if (mi.owner.equals("qouteall/imm_ptl/core/platform_specific/ForgeIPPlatform")
+                                && mi.name.equals("isTravelAllowed")) {
+                                calledIsTravelAllowed = true;
+                            }
+                        }
+                    }
+                }
+            }
+            assertTrue(calledOnTravel, "allowTeleportingEntity must invoke ForgeEventFactory.onTravelToDimension");
+            assertTrue(calledIsTravelAllowed, "allowTeleportingEntity must invert polarity via isTravelAllowed");
+        }
     }
 }
