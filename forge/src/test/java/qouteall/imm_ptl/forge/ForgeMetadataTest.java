@@ -1,5 +1,22 @@
 package qouteall.imm_ptl.forge;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.mojang.serialization.JsonOps;
+import net.minecraft.DetectedVersion;
+import net.minecraft.network.ConnectionProtocol;
+import net.minecraft.network.DisconnectionDetails;
+import net.minecraft.network.PacketListener;
+import net.minecraft.network.PacketProcessor;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.PacketType;
+import net.minecraft.network.protocol.common.CommonPacketTypes;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.metadata.pack.PackFormat;
+import net.minecraft.server.packs.repository.PackCompatibility;
+import net.minecraft.util.InclusiveRange;
 import net.minecraftforge.jarjar.metadata.Metadata;
 import net.minecraftforge.jarjar.metadata.MetadataIOHandler;
 import org.junit.jupiter.api.Test;
@@ -10,6 +27,7 @@ import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TypeInsnNode;
+import qouteall.dimlib.DimLibForgeClient;
 import qouteall.imm_ptl.core.platform_specific.IPPlatform;
 
 import java.io.IOException;
@@ -17,8 +35,11 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -118,5 +139,157 @@ class ForgeMetadataTest {
                 }
             }
         }
+    }
+
+    @Test
+    void forgeAndDimLibPackMcmetaParseCleanlyForClientAndServerPacks() throws IOException {
+        Path projectDir = Path.of("").toAbsolutePath();
+        Path repoRoot = projectDir.getFileName().toString().equals("forge")
+            ? projectDir.getParent()
+            : projectDir;
+        Path[] packFiles = {
+            repoRoot.resolve("forge/src/main/resources/pack.mcmeta"),
+            repoRoot.resolve("dimlib-forge/src/main/resources/pack.mcmeta")
+        };
+
+        for (Path packFile : packFiles) {
+            assertTrue(Files.isRegularFile(packFile), "Missing Forge pack.mcmeta: " + packFile);
+            JsonObject root = JsonParser.parseString(Files.readString(packFile, StandardCharsets.UTF_8))
+                .getAsJsonObject();
+            assertTrue(root.has("pack"), packFile + " must define a 'pack' section");
+            JsonObject packObj = root.getAsJsonObject("pack");
+
+            assertTrue(packObj.has("description"), packFile + " must define 'description'");
+            assertFalse(
+                packObj.get("description").getAsString().isBlank(),
+                packFile + " must have a non-blank description"
+            );
+
+            for (PackType packType : new PackType[]{PackType.CLIENT_RESOURCES, PackType.SERVER_DATA}) {
+                InclusiveRange<PackFormat> supportedFormats = PackFormat.packCodec(packType)
+                    .codec()
+                    .parse(JsonOps.INSTANCE, packObj)
+                    .getOrThrow(msg -> new AssertionError(
+                        "Failed to parse " + packFile + " for " + packType + ": " + msg
+                    ));
+                PackFormat currentFormat = DetectedVersion.BUILT_IN.packVersion(packType);
+                assertEquals(
+                    PackCompatibility.COMPATIBLE,
+                    PackCompatibility.forVersion(supportedFormats, currentFormat),
+                    packFile + " must be PackCompatibility.COMPATIBLE for " + packType + " (" + currentFormat + ")"
+                );
+            }
+        }
+    }
+
+    @Test
+    void forgeClientboundPlayPayloadsScheduleOnPacketProcessorInFifoOrder() throws Exception {
+        List<String> executedOrder = new ArrayList<>();
+        AtomicInteger fallbackCount = new AtomicInteger();
+
+        PacketListener dummyListener = new PacketListener() {
+            @Override
+            public PacketFlow flow() {
+                return PacketFlow.CLIENTBOUND;
+            }
+
+            @Override
+            public ConnectionProtocol protocol() {
+                return ConnectionProtocol.PLAY;
+            }
+
+            @Override
+            public void onDisconnect(DisconnectionDetails details) {
+            }
+
+            @Override
+            public boolean isAcceptingMessages() {
+                return true;
+            }
+        };
+
+        try (PacketProcessor processor = new PacketProcessor(Thread.currentThread())) {
+            Thread nettyThread = new Thread(() -> {
+                DimLibForgeClient.enqueueOnPacketProcessor(
+                    processor,
+                    dummyListener,
+                    Identifier.fromNamespaceAndPath("dimlib", "dim_sync"),
+                    () -> executedOrder.add("dim_sync"),
+                    fallbackCount::incrementAndGet
+                );
+                ImmersivePortalsForgeClient.enqueueOnPacketProcessor(
+                    processor,
+                    dummyListener,
+                    Identifier.fromNamespaceAndPath("imm_ptl", "dim_id_sync"),
+                    () -> executedOrder.add("dim_id_sync"),
+                    fallbackCount::incrementAndGet
+                );
+                processor.scheduleIfPossible(dummyListener, new Packet<>() {
+                    @Override
+                    @SuppressWarnings({"unchecked", "rawtypes"})
+                    public PacketType<? extends Packet<PacketListener>> type() {
+                        return (PacketType) CommonPacketTypes.CLIENTBOUND_CUSTOM_PAYLOAD;
+                    }
+
+                    @Override
+                    public void handle(PacketListener listener) {
+                        executedOrder.add("redirected_chunk");
+                    }
+                });
+            }, "test-netty-io");
+            nettyThread.start();
+            nettyThread.join(5000);
+            assertFalse(nettyThread.isAlive(), "Simulated Netty thread must finish");
+
+            assertTrue(executedOrder.isEmpty(), "Payloads must queue onto PacketProcessor, not execute on Netty thread");
+            assertEquals(0, fallbackCount.get(), "Must not fall back to ctx.enqueueWork when PacketProcessor is available");
+
+            processor.processQueuedPackets();
+            assertEquals(
+                List.of("dim_sync", "dim_id_sync", "redirected_chunk"),
+                executedOrder,
+                "DimSyncPacket and DimIdSyncPacket must execute strictly before subsequent redirected packets"
+            );
+        }
+
+        // Bytecode check: DimLibForge must never call ctx.enqueueWork, and ImmersivePortalsForge
+        // must route all 5 non-redirected clientbound play payloads via enqueueClientPlayPayload.
+        try (InputStream is = getClass().getClassLoader().getResourceAsStream("qouteall/dimlib/DimLibForge.class")) {
+            assertNotNull(is);
+            ClassNode node = new ClassNode();
+            new ClassReader(is).accept(node, 0);
+            for (MethodNode m : node.methods) {
+                for (AbstractInsnNode insn : m.instructions) {
+                    if (insn instanceof MethodInsnNode mi) {
+                        assertFalse(
+                            mi.owner.equals("net/minecraftforge/event/network/CustomPayloadEvent$Context")
+                                && mi.name.equals("enqueueWork"),
+                            "DimLibForge must schedule DimSyncPacket on PacketProcessor, not ctx.enqueueWork"
+                        );
+                    }
+                }
+            }
+        }
+
+        int playClientboundProcessorCalls = 0;
+        try (InputStream is = getClass().getClassLoader().getResourceAsStream("qouteall/imm_ptl/forge/ImmersivePortalsForge.class")) {
+            assertNotNull(is);
+            ClassNode node = new ClassNode();
+            new ClassReader(is).accept(node, 0);
+            for (MethodNode m : node.methods) {
+                for (AbstractInsnNode insn : m.instructions) {
+                    if (insn instanceof MethodInsnNode mi
+                        && mi.owner.equals("qouteall/imm_ptl/forge/ImmersivePortalsForgeClient")
+                        && mi.name.equals("enqueueClientPlayPayload")) {
+                        playClientboundProcessorCalls++;
+                    }
+                }
+            }
+        }
+        assertEquals(
+            5,
+            playClientboundProcessorCalls,
+            "All 5 non-redirected clientbound play payloads in ImmersivePortalsForge.CHANNEL must use enqueueClientPlayPayload"
+        );
     }
 }

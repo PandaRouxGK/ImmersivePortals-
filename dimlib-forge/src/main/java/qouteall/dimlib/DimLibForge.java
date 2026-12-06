@@ -30,7 +30,9 @@ public class DimLibForge {
                 DimLibNetworking.DimSyncPacket.CODEC::decode
             ),
             (payload, ctx) -> {
-                ctx.enqueueWork(() -> DimLibForgeClient.handleDimSync(payload));
+                // Schedule onto Minecraft#packetProcessor() so DimSyncPacket runs in exact FIFO
+                // order with vanilla play packets and Immersive Portals redirected packets.
+                DimLibForgeClient.handleDimSyncPacket(payload, ctx);
                 ctx.setPacketHandled(true);
             }
         )

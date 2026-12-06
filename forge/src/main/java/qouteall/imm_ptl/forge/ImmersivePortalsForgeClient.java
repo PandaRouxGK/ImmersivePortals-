@@ -3,10 +3,17 @@ package qouteall.imm_ptl.forge;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.debug.DebugScreenEntries;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.network.PacketListener;
+import net.minecraft.network.PacketProcessor;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketType;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.CommonPacketTypes;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.EntityType;
+import org.jetbrains.annotations.Nullable;
 import net.minecraftforge.client.ConfigScreenHandler;
 import net.minecraftforge.client.event.AddGuiOverlayLayersEvent;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
@@ -47,6 +54,7 @@ import qouteall.q_misc_util.ImplRemoteProcedureCall;
 import qouteall.q_misc_util.MiscNetworking;
 
 import java.util.List;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
 
 public final class ImmersivePortalsForgeClient {
@@ -83,6 +91,82 @@ public final class ImmersivePortalsForgeClient {
     ) {
         if (ctx.getConnection().getPacketListener() instanceof ClientGamePacketListener gameListener) {
             packet.handle(gameListener, new ClientboundCustomPayloadPacket(packet));
+        }
+    }
+
+    /**
+     * Schedules a clientbound play payload onto {@link Minecraft#packetProcessor()} rather than
+     * Forge's {@link CustomPayloadEvent.Context#enqueueWork(Runnable)} ({@code Minecraft.execute})
+     * so payloads such as {@code DimIdSyncPacket} execute in exact FIFO order before subsequent
+     * {@link PacketRedirection.Payload} and vanilla play packets.
+     */
+    public static void enqueueClientPlayPayload(
+        CustomPayloadEvent.Context ctx,
+        CustomPacketPayload payload,
+        Runnable action
+    ) {
+        Minecraft minecraft = Minecraft.getInstance();
+        enqueueOnPacketProcessor(
+            minecraft != null ? minecraft.packetProcessor() : null,
+            ctx.getConnection().getPacketListener(),
+            payload.type().id(),
+            action,
+            () -> ctx.enqueueWork(action)
+        );
+    }
+
+    static void enqueueOnPacketProcessor(
+        @Nullable PacketProcessor processor,
+        @Nullable PacketListener listener,
+        Identifier payloadId,
+        Runnable action,
+        Runnable fallbackEnqueue
+    ) {
+        if (processor != null) {
+            if (processor.isSameThread()) {
+                action.run();
+                return;
+            }
+            if (listener != null) {
+                try {
+                    scheduleOnPacketProcessor(processor, listener, payloadId, action);
+                }
+                catch (RejectedExecutionException ignored) {
+                    // Client is shutting down
+                }
+                return;
+            }
+        }
+        fallbackEnqueue.run();
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static void scheduleOnPacketProcessor(
+        PacketProcessor processor,
+        PacketListener listener,
+        Identifier payloadId,
+        Runnable action
+    ) {
+        Packet<PacketListener> taskPacket = new ClientPlayPayloadTaskPacket(payloadId, action);
+        processor.scheduleIfPossible((PacketListener) listener, (Packet) taskPacket);
+    }
+
+    private record ClientPlayPayloadTaskPacket(Identifier payloadId, Runnable action)
+        implements Packet<PacketListener> {
+        @Override
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        public PacketType<? extends Packet<PacketListener>> type() {
+            return (PacketType) CommonPacketTypes.CLIENTBOUND_CUSTOM_PAYLOAD;
+        }
+
+        @Override
+        public void handle(PacketListener listener) {
+            action.run();
+        }
+
+        @Override
+        public String toString() {
+            return "ImmPtlForgeClientPlayPayload[" + payloadId + "]";
         }
     }
 
