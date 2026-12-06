@@ -34,10 +34,6 @@ public class IPMixinPlugin implements IMixinConfigPlugin {
             if (mixinClassName.endsWith("MixinEntity_MoveCollision")) {
                 return false;
             }
-            // Sable redirects Entity.position() inside TrackedEntity.updatePlayer
-            if (mixinClassName.endsWith("MixinTrackedEntity_SuppressVanilla")) {
-                return false;
-            }
         }
         else if (mixinClassName.endsWith("MixinEntity_CollidePortal")) {
             return false;
