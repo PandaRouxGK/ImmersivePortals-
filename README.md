@@ -6,6 +6,8 @@ See through portals, walk across dimensions with zero loading screens, and build
 
 ![See-through Nether portal in Minecraft with shaders](docs/images/immersive-portals-showcase.jpg)
 
+![See-through End portal in Minecraft with shaders](docs/images/stronghold-end-portal.jpg)
+
 ## Links
 
 - **Download on CurseForge:** https://www.curseforge.com/minecraft/mc-mods/ipc
@@ -15,6 +17,11 @@ See through portals, walk across dimensions with zero loading screens, and build
 - **Patreon:** https://www.patreon.com/c/TIGXRLabs
 
 > Additional Minecraft versions and mod loaders will be supported if there is enough demand.
+
+## Extensive, Up-to-Date Wiki & Addon Ecosystem
+
+- **Vast, Updated Wiki:** Check the [Immersive Portals Continued Wiki](https://labs.tigxr.com/wiki/immersive-portals/) for comprehensive, up-to-date documentation covering every feature in this release — multi-loader setup, Sodium & Iris shader pairing, Vivecraft VR, Portal Wand, Dimension Stack, World Wrapping, custom portal datapacks, `/portal` commands, and every config option.
+- **Make Addons & Port Classic Addons:** We actively welcome community developers to build new addons or port classic Immersive Portals addons (such as scale, gravity, and gameplay extensions) to Minecraft `26.1`–`26.3`! Join the [Discord](https://discord.gg/jbpVurfmjn) or open a PR/issue here to get involved.
 
 ## What's New in 26.1, 26.2 & 26.3
 
