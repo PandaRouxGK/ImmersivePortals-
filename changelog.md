@@ -6,6 +6,12 @@
 - Adapted the Blaze3D portal view renderer (`PortalViewRenderer`), standard-Z oblique near-plane clipping (`ObliqueProjection`) & isometric view (`TransformationManager`), `LevelRenderer` (`update` / `extractLevel` / `renderLevel`), `Minecraft.getMainRenderTarget()` target override, `GpuDevice.presentFrame()` dynamic ring-buffer growth, and `ImmPtlClientChunkMap.getLoadedEmptySections()` for MC 26.1.x.
 - Adapted optional compatibility mixins for Sodium 0.9.x and Iris 1.11.4+26.1 (including `SodiumPrograms.transformShaders` terrain clipping alongside `ShaderCreator.create`), plus Voxy, Euphoria Patcher, Litematica, EntityCulling, Fancy World Animations, and Sound Physics Remastered.
 - Includes all `beta.2` fixes: cross-portal sounds, Vivecraft VR camera orientation / stereo frame-snap / asymmetric frustum / eye-buffer `Globals.ScreenSize` compositing, `/portal tp <entities> <dim> <dest>`, `/portal debug` dedicated-server & O(N²) fixes, `CustomPortalGenManager` `reversible: true`, `ClientDebugCommand` registration, `CommandStickItem` modern attribute IDs, `reducedPortalRendering` caps, cleaned config UI, and updated Wiki & Discord links.
+- Live-tested stability & multi-loader fixes across Fabric, NeoForge, and Forge:
+  - Fixed multi-portal same-dimension culling so simultaneously visible portals in the same dimension render reliably without clipping each other out.
+  - Fixed Voxy + Iris mid-session shader toggle stability to prevent crashes when toggling or reloading shaderpacks in-game.
+  - Fixed clean Sodium secondary-renderer `setLevel(null)` shutdown on world disconnect/quit to avoid renderer resource leaks.
+  - Fixed distant & nested portal fallback panes with shaders enabled and fixed nested Nether portal chunk loading.
+  - Fixed Forge and NeoForge startup and runtime issues, including `pack.mcmeta` resource loading, clientbound `PacketProcessor` FIFO ordering, and `allowTeleportingEntity` (`ForgeEventFactory.onTravelToDimension`) polarity.
 
 26.2.0-beta.2
 
