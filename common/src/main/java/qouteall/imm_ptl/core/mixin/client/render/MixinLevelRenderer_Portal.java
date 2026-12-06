@@ -51,7 +51,8 @@ public abstract class MixinLevelRenderer_Portal implements qouteall.imm_ptl.core
         method = "render",
         at = @At(
             value = "INVOKE",
-            target = "Lnet/minecraft/client/renderer/LevelRenderer;addMainPass(Lcom/mojang/blaze3d/framegraph/FrameGraphBuilder;Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;Lcom/mojang/blaze3d/buffers/GpuBufferSlice;Lnet/minecraft/client/renderer/state/level/LevelRenderState;Lnet/minecraft/util/profiling/ProfilerFiller;Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;)V"
+            // Omit descriptor so this matches both vanilla/Fabric/Forge 6-arg addMainPass and NeoForge 26.2's 7-arg overload
+            target = "Lnet/minecraft/client/renderer/LevelRenderer;addMainPass"
         )
     )
     private void ip_addObliqueProjectionPass(CallbackInfo ci, @Local FrameGraphBuilder frame) {
@@ -71,7 +72,8 @@ public abstract class MixinLevelRenderer_Portal implements qouteall.imm_ptl.core
         method = "render",
         at = @At(
             value = "INVOKE",
-            target = "Lnet/minecraft/client/renderer/LevelRenderer;addMainPass(Lcom/mojang/blaze3d/framegraph/FrameGraphBuilder;Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;Lcom/mojang/blaze3d/buffers/GpuBufferSlice;Lnet/minecraft/client/renderer/state/level/LevelRenderState;Lnet/minecraft/util/profiling/ProfilerFiller;Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;)V",
+            // Omit descriptor so this matches both vanilla/Fabric/Forge 6-arg addMainPass and NeoForge 26.2's 7-arg overload
+            target = "Lnet/minecraft/client/renderer/LevelRenderer;addMainPass",
             shift = At.Shift.AFTER
         )
     )
