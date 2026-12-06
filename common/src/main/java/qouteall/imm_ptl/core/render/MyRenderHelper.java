@@ -49,10 +49,6 @@ import static org.lwjgl.opengl.GL11.glCullFace;
 import static org.lwjgl.opengl.GL11.glReadPixels;
 
 public class MyRenderHelper {
-    
-    public static final Minecraft client = Minecraft.getInstance();
-    
-    
     public static void init() {
     }
     
@@ -122,6 +118,7 @@ public class MyRenderHelper {
             RenderTarget textureProvider, boolean doUseAlphaBlend, boolean doEnableModifyAlpha,
             float xMin, float xMax, float yMin, float yMax
     ) {
+        Minecraft client = Minecraft.getInstance();
         drawFramebufferWithCoordinatesAndDimensions(
                 textureProvider,
                 doUseAlphaBlend, doEnableModifyAlpha,

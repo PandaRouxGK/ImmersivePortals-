@@ -93,6 +93,93 @@ public final class PortalViewIrisPolicy {
     }
 
     /**
+     * Immutable partition of visible portals (already sorted nearest-first) under an active Iris
+     * shader pack: portals within {@code maxLiveShaderViews} render live through Iris camera
+     * pipelines while every remaining visible portal stays in the frame's view list as an opaque
+     * placeholder/fallback pane ({@code target == null}) instead of being dropped and appearing hollow.
+     */
+    public record ShaderViewPlan<T>(List<T> livePortals, List<T> fallbackPortals) {
+    }
+
+    /**
+     * Returns {@code true} when the portal at 0-based index {@code portalIndex} (in nearest-first
+     * order) exceeds the live Iris shader view budget and must render as an opaque placeholder pane
+     * ({@code target == null}) rather than a live Iris camera pipeline view.
+     */
+    public static boolean shouldUseShaderFallbackForSlot(int portalIndex, int maxLiveShaderViews) {
+        return portalIndex >= Math.max(0, maxLiveShaderViews);
+    }
+
+    /**
+     * Splits {@code visiblePortals} (nearest-first) into live Iris shader views and opaque fallback
+     * panes without dropping any visible portal.
+     */
+    public static <T> ShaderViewPlan<T> planShaderViews(List<T> visiblePortals, int maxLiveShaderViews) {
+        if (visiblePortals == null || visiblePortals.isEmpty()) {
+            return new ShaderViewPlan<>(List.of(), List.of());
+        }
+        int liveCount = Math.clamp(maxLiveShaderViews, 0, visiblePortals.size());
+        List<T> live = liveCount == 0 ? List.of() : List.copyOf(visiblePortals.subList(0, liveCount));
+        List<T> fallback = liveCount == visiblePortals.size()
+            ? List.of()
+            : List.copyOf(visiblePortals.subList(liveCount, visiblePortals.size()));
+        return new ShaderViewPlan<>(live, fallback);
+    }
+
+    /**
+     * Whether an Iris camera-pipeline destination render pass should collect visible nested portals
+     * as zero-VRAM placeholder/fallback panes ({@code target == null}) instead of skipping them and
+     * leaving portal-inside-portal frames empty/hollow.
+     */
+    public static boolean shouldCollectNestedIrisFallbackViews(
+        boolean irisView,
+        int viewDepth,
+        int maxViewDepth
+    ) {
+        return irisView && viewDepth < maxViewDepth;
+    }
+
+    /**
+     * Whether {@code MixinLevelRenderer_Portal.ip_addPortalViewPass} should insert a frame-graph
+     * pass inside {@code LevelRenderer.render(...)}.
+     * <ul>
+     *   <li>Main view with Iris shaders (when {@code GameRenderer.renderLevel} hooks ran): {@code false},
+     *       because Iris' {@code finalizeLevelRendering()} final pass overwrites the main target at the
+     *       end of {@code LevelRenderer.render(...)}; panes draw afterward in {@code onAfterMainLevelRender}.</li>
+     *   <li>Nested Iris destination view: {@code false}, for the exact same reason — Iris' final pass
+     *       overwrites the view's offscreen {@code TextureTarget} at the end of {@code destRenderer.render(...)},
+     *       so nested fallback panes draw immediately after {@code destRenderer.render(...)} finishes.</li>
+     *   <li>Non-Iris nested destination view: {@code true} iff there are nested views to composite.</li>
+     * </ul>
+     */
+    public static boolean shouldAddLevelRendererViewPass(
+        boolean isRenderingViews,
+        boolean shaderPackFrame,
+        boolean mainLevelHooksSeen,
+        boolean hasPendingNestedViews,
+        boolean currentViewIsIris
+    ) {
+        if (!isRenderingViews) {
+            return !(shaderPackFrame && mainLevelHooksSeen);
+        }
+        return !currentViewIsIris && hasPendingNestedViews;
+    }
+
+    /**
+     * Whether nested placeholder/fallback panes collected inside an Iris portal view must be drawn
+     * onto the view's offscreen {@code TextureTarget} immediately after {@code destRenderer.render(...)}
+     * completes (after Iris' {@code finalizeLevelRendering()} composite/final pass has written color
+     * and left destination depth in {@code target}).
+     */
+    public static boolean shouldDrawPostRenderIrisNestedViews(
+        boolean irisView,
+        boolean renderedSuccessfully,
+        boolean hasNestedViews
+    ) {
+        return irisView && renderedSuccessfully && hasNestedViews;
+    }
+
+    /**
      * Decides whether to render the opaque loading placeholder for a warmup frame instead of
      * synchronously compiling a brand-new Iris camera pipeline on the very first frame a portal
      * appears (or stacking multiple first-time compilations in one frame).

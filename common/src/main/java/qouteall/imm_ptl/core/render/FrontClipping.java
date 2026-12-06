@@ -3,7 +3,6 @@ package qouteall.imm_ptl.core.render;
 import com.mojang.blaze3d.opengl.Uniform;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
-import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
@@ -18,7 +17,6 @@ import qouteall.imm_ptl.core.render.context_management.PortalRendering;
 import qouteall.q_misc_util.my_util.Plane;
 
 public class FrontClipping {
-    private static final Minecraft client = Minecraft.getInstance();
     private static double[] activeClipPlaneEquationBeforeModelView;
     private static double[] activeClipPlaneAfterModelView;
     

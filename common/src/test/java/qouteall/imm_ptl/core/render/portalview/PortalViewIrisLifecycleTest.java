@@ -1,9 +1,17 @@
 package qouteall.imm_ptl.core.render.portalview;
 
 import org.junit.jupiter.api.Test;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
 import qouteall.imm_ptl.core.render.portalview.PortalViewIrisPolicy.DimensionPipelinePool;
 import qouteall.imm_ptl.core.render.portalview.PortalViewIrisPolicy.DimensionPipelinePool.Slot;
+import qouteall.imm_ptl.core.render.portalview.PortalViewIrisPolicy.ShaderViewPlan;
 
+import java.io.InputStream;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -200,5 +208,121 @@ class PortalViewIrisLifecycleTest {
         assertFalse(PortalViewIrisPolicy.shouldRestoreMainRendererAfterViews(false, true));
         assertFalse(PortalViewIrisPolicy.shouldRestoreMainRendererAfterViews(true, false));
         assertTrue(PortalViewIrisPolicy.shouldRestoreMainRendererAfterViews(true, true));
+    }
+
+    @Test
+    void shaderViewPlanKeepsPortalsBeyondBudgetAsFallbacksWithoutDroppingThem() {
+        // Normal shader budget (2 live views): slots 0..1 live, slots 2+ fallback (never dropped/hollow)
+        assertFalse(PortalViewIrisPolicy.shouldUseShaderFallbackForSlot(0, 2));
+        assertFalse(PortalViewIrisPolicy.shouldUseShaderFallbackForSlot(1, 2));
+        assertTrue(PortalViewIrisPolicy.shouldUseShaderFallbackForSlot(2, 2));
+        assertTrue(PortalViewIrisPolicy.shouldUseShaderFallbackForSlot(7, 2));
+
+        // Reduced shader budget (1 live view): slot 0 live, slots 1+ fallback
+        assertFalse(PortalViewIrisPolicy.shouldUseShaderFallbackForSlot(0, 1));
+        assertTrue(PortalViewIrisPolicy.shouldUseShaderFallbackForSlot(1, 1));
+        assertTrue(PortalViewIrisPolicy.shouldUseShaderFallbackForSlot(2, 1));
+
+        // Zero budget: every portal falls back
+        assertTrue(PortalViewIrisPolicy.shouldUseShaderFallbackForSlot(0, 0));
+
+        List<String> fiveVisible = List.of("portal-1", "portal-2", "portal-3", "portal-4", "portal-5");
+        ShaderViewPlan<String> normalPlan = PortalViewIrisPolicy.planShaderViews(fiveVisible, 2);
+        assertEquals(List.of("portal-1", "portal-2"), normalPlan.livePortals());
+        assertEquals(List.of("portal-3", "portal-4", "portal-5"), normalPlan.fallbackPortals());
+        assertEquals(fiveVisible.size(), normalPlan.livePortals().size() + normalPlan.fallbackPortals().size());
+
+        ShaderViewPlan<String> reducedPlan = PortalViewIrisPolicy.planShaderViews(fiveVisible, 1);
+        assertEquals(List.of("portal-1"), reducedPlan.livePortals());
+        assertEquals(List.of("portal-2", "portal-3", "portal-4", "portal-5"), reducedPlan.fallbackPortals());
+
+        ShaderViewPlan<String> twoVisible = PortalViewIrisPolicy.planShaderViews(List.of("portal-1", "portal-2"), 2);
+        assertEquals(List.of("portal-1", "portal-2"), twoVisible.livePortals());
+        assertTrue(twoVisible.fallbackPortals().isEmpty());
+    }
+
+    @Test
+    void nestedIrisFallbackViewsCollectAndDrawPostFinalPassInsteadOfInsideFrameGraph() {
+        // Depth 1 -> 2 inside an Iris view collects nested portals as zero-VRAM placeholder fallbacks
+        assertTrue(PortalViewIrisPolicy.shouldCollectNestedIrisFallbackViews(true, 1, 2));
+        assertFalse(PortalViewIrisPolicy.shouldCollectNestedIrisFallbackViews(true, 2, 2));
+        assertFalse(PortalViewIrisPolicy.shouldCollectNestedIrisFallbackViews(true, 1, 1));
+        assertFalse(PortalViewIrisPolicy.shouldCollectNestedIrisFallbackViews(false, 1, 2));
+
+        // MixinLevelRenderer_Portal.ip_addPortalViewPass activation:
+        // - Main view without shaders: runs inside LevelRenderer frame graph
+        assertTrue(PortalViewIrisPolicy.shouldAddLevelRendererViewPass(false, false, true, false, false));
+        // - Main view with shaders & renderLevel hooks: deferred to onAfterMainLevelRender (after Iris final pass)
+        assertFalse(PortalViewIrisPolicy.shouldAddLevelRendererViewPass(false, true, true, false, false));
+        // - Main view with shaders when renderLevel hooks unavailable: fallback to frame graph
+        assertTrue(PortalViewIrisPolicy.shouldAddLevelRendererViewPass(false, true, false, false, false));
+        // - Non-Iris nested destination: runs inside destination frame graph iff nested views exist
+        assertTrue(PortalViewIrisPolicy.shouldAddLevelRendererViewPass(true, false, true, true, false));
+        assertFalse(PortalViewIrisPolicy.shouldAddLevelRendererViewPass(true, false, true, false, false));
+        // - Iris destination view: NEVER inside frame graph (Iris finalizeLevelRendering() would overwrite it!)
+        assertFalse(PortalViewIrisPolicy.shouldAddLevelRendererViewPass(true, true, true, true, true));
+
+        // Post-render draw into Iris view TextureTarget activates after successful destRenderer.render(...)
+        assertTrue(PortalViewIrisPolicy.shouldDrawPostRenderIrisNestedViews(true, true, true));
+        assertFalse(PortalViewIrisPolicy.shouldDrawPostRenderIrisNestedViews(true, false, true));
+        assertFalse(PortalViewIrisPolicy.shouldDrawPostRenderIrisNestedViews(true, true, false));
+        assertFalse(PortalViewIrisPolicy.shouldDrawPostRenderIrisNestedViews(false, true, true));
+    }
+
+    @Test
+    void portalViewRendererBytecodeHasNoEagerMinecraftFieldAndWiresShaderFallbackAndNestedIrisPolicies() throws Exception {
+        ClassNode node;
+        try (InputStream in = PortalViewIrisLifecycleTest.class.getClassLoader().getResourceAsStream(
+            "qouteall/imm_ptl/core/render/portalview/PortalViewRenderer.class"
+        )) {
+            assertNotNull(in, "Compiled PortalViewRenderer.class not found");
+            node = new ClassNode();
+            new ClassReader(in).accept(node, 0);
+        }
+
+        // Item 2: no static Minecraft field and no Minecraft.getInstance() in <clinit>
+        for (FieldNode f : node.fields) {
+            assertFalse(
+                "Lnet/minecraft/client/Minecraft;".equals(f.desc),
+                "PortalViewRenderer must not hold a static Minecraft field: " + f.name
+            );
+        }
+
+        boolean callsSlotFallback = false;
+        boolean callsCollectNestedIris = false;
+        boolean callsPostRenderIrisNested = false;
+        boolean callsViewPassPolicy = false;
+
+        for (MethodNode m : node.methods) {
+            for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                if (insn instanceof MethodInsnNode mi) {
+                    if ("<clinit>".equals(m.name)) {
+                        assertFalse(
+                            "net/minecraft/client/Minecraft".equals(mi.owner) && "getInstance".equals(mi.name),
+                            "PortalViewRenderer.<clinit> must not eagerly call Minecraft.getInstance()"
+                        );
+                    }
+                    if ("qouteall/imm_ptl/core/render/portalview/PortalViewIrisPolicy".equals(mi.owner)) {
+                        if ("shouldUseShaderFallbackForSlot".equals(mi.name)) {
+                            callsSlotFallback = true;
+                        }
+                        else if ("shouldCollectNestedIrisFallbackViews".equals(mi.name)) {
+                            callsCollectNestedIris = true;
+                        }
+                        else if ("shouldDrawPostRenderIrisNestedViews".equals(mi.name)) {
+                            callsPostRenderIrisNested = true;
+                        }
+                        else if ("shouldAddLevelRendererViewPass".equals(mi.name)) {
+                            callsViewPassPolicy = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        assertTrue(callsSlotFallback, "PortalViewRenderer must route 3rd+ shader portals via shouldUseShaderFallbackForSlot");
+        assertTrue(callsCollectNestedIris, "PortalViewRenderer must collect nested Iris fallback portals");
+        assertTrue(callsPostRenderIrisNested, "PortalViewRenderer must draw nested Iris fallback panes after final pass");
+        assertTrue(callsViewPassPolicy, "PortalViewRenderer.shouldAddViewPass must delegate to shouldAddLevelRendererViewPass");
     }
 }

@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -146,20 +147,56 @@ public abstract class MixinMinecraft implements IEMinecraftClient {
         at = @At("HEAD")
     )
     private void onSetWorld(ClientLevel clientLevel, boolean stopSound, CallbackInfo ci) {
-        if (ClientWorldLoader.getIsInitialized()) {
+        if (ClientWorldLoader.getIsInitialized() || !ClientWorldLoader.WORLD_RENDERER_MAP.isEmpty()) {
             LOGGER.info("Client cleanup");
-            IPCGlobal.CLIENT_CLEANUP_EVENT.invoker().run();
-            
-            if (clientLevel == null) {
-                LOGGER.info("Client exit world");
-                IPCGlobal.CLIENT_EXIT_EVENT.invoker().run();
-            }
-            
-            ClientWorldLoader.cleanUp();
+            ip_runClientCleanup(clientLevel == null);
         }
         else {
             LOGGER.info("Client world updated but not counted as cleanup");
         }
+    }
+
+    // Defensive fallback for shutdown paths that reach Minecraft.close() without first running
+    // updateLevelInEngines(null) (e.g. an exception in exitWorldAndClose() before disconnect finishes).
+    @Inject(
+        method = "Lnet/minecraft/client/Minecraft;close()V",
+        at = @At("HEAD")
+    )
+    private void onMinecraftClose(CallbackInfo ci) {
+        if (ClientWorldLoader.getIsInitialized() || !ClientWorldLoader.WORLD_RENDERER_MAP.isEmpty()) {
+            LOGGER.info("Client shutdown cleanup in Minecraft.close()");
+            ip_runClientCleanup(true);
+            if (levelRenderer != null) {
+                try {
+                    levelRenderer.setLevel(null);
+                }
+                catch (Throwable t) {
+                    LOGGER.error("Failed to clear main LevelRenderer on Minecraft.close()", t);
+                }
+            }
+        }
+    }
+
+    @Unique
+    private void ip_runClientCleanup(boolean isExit) {
+        try {
+            IPCGlobal.CLIENT_CLEANUP_EVENT.invoker().run();
+        }
+        catch (Throwable t) {
+            LOGGER.error("Error during CLIENT_CLEANUP_EVENT", t);
+        }
+
+        if (isExit) {
+            LOGGER.info("Client exit world");
+            try {
+                IPCGlobal.CLIENT_EXIT_EVENT.invoker().run();
+            }
+            catch (Throwable t) {
+                LOGGER.error("Error during CLIENT_EXIT_EVENT", t);
+            }
+        }
+
+        ClientWorldLoader.cleanUp();
     }
     
     // make the level renderer (and SkyRenderer) draw into the offscreen target when rendering a portal destination

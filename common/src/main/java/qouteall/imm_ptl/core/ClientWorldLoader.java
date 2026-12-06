@@ -47,7 +47,9 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -77,7 +79,9 @@ public class ClientWorldLoader {
     
     public static @Nullable Map<ResourceKey<Level>, ResourceKey<DimensionType>> dimIdToDimTypeId;
     
-    private static final Minecraft CLIENT = Minecraft.getInstance();
+    private static Minecraft client() {
+        return Minecraft.getInstance();
+    }
     
     private static boolean isInitialized = false;
     
@@ -115,10 +119,11 @@ public class ClientWorldLoader {
     }
     
     public static void tick() {
+        Minecraft mc = client();
         if (IPCGlobal.isClientRemoteTickingEnabled) {
             isClientRemoteTicking = true;
             CLIENT_WORLD_MAP.values().forEach(world -> {
-                if (CLIENT.level != world) {
+                if (mc.level != world) {
                     tickRemoteWorld(world);
                 }
             });
@@ -139,9 +144,10 @@ public class ClientWorldLoader {
     }
     
     private static void tickRemoteWorld(ClientLevel newWorld) {
+        Minecraft mc = client();
         // nearest portal first: ambient particles are spawned around the virtual camera of the nearest portal
         // (range 32: vanilla spawns ambient particles up to 32 blocks from the camera)
-        Vec3 playerPos = CLIENT.player.position();
+        Vec3 playerPos = mc.player.position();
         List<Portal> nearbyPortals = CHelper.getClientNearbyPortals(32)
             .sorted(java.util.Comparator.comparingDouble(p -> p.getDistanceToNearestPointInPortal(playerPos)))
             .collect(Collectors.toList());
@@ -151,19 +157,19 @@ public class ClientWorldLoader {
                 remoteParticleCenter = nearbyPortals.stream()
                     .filter(portal -> portal.getDestDim() == newWorld.dimension())
                     .findFirst()
-                    .map(portal -> portal.transformPoint(CLIENT.player.position()))
+                    .map(portal -> portal.transformPoint(mc.player.position()))
                     .orElse(null);
                 newWorld.tickEntities();
                 newWorld.tickBlockEntities();
                 newWorld.tick(() -> true);
                 
-                if (!CLIENT.isPaused()) {
+                if (!mc.isPaused()) {
                     tickRemoteWorldRandomTicksClient(newWorld, nearbyPortals);
                 }
                 
                 // Minecraft.particleEngine is this dimension's engine while the world is switched
-                if (!CLIENT.isPaused()) {
-                    CLIENT.particleEngine.tick();
+                if (!mc.isPaused()) {
+                    mc.particleEngine.tick();
                 }
                 newWorld.pollLightUpdates();
                 // Since 26.x vanilla runs ClientLevel.update() (which also runs the light engine and publishes new
@@ -189,12 +195,13 @@ public class ClientWorldLoader {
     private static void tickRemoteWorldRandomTicksClient(
         ClientLevel newWorld, List<Portal> nearbyPortals
     ) {
+        Minecraft mc = client();
         // ambient particles (torches, lava, portals, ...) of the destination seen through the nearest portal
         nearbyPortals.stream().filter(
             portal -> portal.getDestDim() == newWorld.dimension()
         ).findFirst().ifPresent(portal -> {
-            assert CLIENT.player != null;
-            Vec3 center = portal.transformPoint(CLIENT.player.position());
+            assert mc.player != null;
+            Vec3 center = portal.transformPoint(mc.player.position());
 
             if (newWorld.getGameTime() % 2 == 0) {
                 // it costs some CPU time
@@ -204,12 +211,36 @@ public class ClientWorldLoader {
     }
     
     public static void cleanUp() {
-        WORLD_RENDERER_MAP.values().forEach(
-            ClientWorldLoader::disposeWorldRenderer
+        Minecraft mc = client();
+        LevelRenderer mainRenderer = mc != null ? mc.levelRenderer : null;
+        disposeSecondaryWorldRenderers(
+            WORLD_RENDERER_MAP.values(),
+            mainRenderer,
+            Function.identity(),
+            ClientWorldLoader::withSwitchedLevelRenderer,
+            renderer -> renderer.setLevel(null),
+            LevelRenderer::close
         );
+
+        net.minecraft.client.particle.ParticleEngine mainParticles = mc != null ? mc.particleEngine : null;
+        for (net.minecraft.client.particle.ParticleEngine engine : PARTICLE_ENGINE_MAP.values()) {
+            if (engine != null && engine != mainParticles) {
+                try {
+                    engine.setLevel(null);
+                }
+                catch (Throwable e) {
+                    LOGGER.error("Failed to clear secondary ParticleEngine", e);
+                }
+            }
+        }
         
         for (ClientLevel clientWorld : CLIENT_WORLD_MAP.values()) {
-            ((IEClientWorld) clientWorld).ip_resetWorldRendererRef();
+            try {
+                ((IEClientWorld) clientWorld).ip_resetWorldRendererRef();
+            }
+            catch (Throwable e) {
+                LOGGER.error("Failed to reset worldRenderer ref on ClientLevel {}", clientWorld.dimension().identifier(), e);
+            }
         }
         
         CLIENT_WORLD_MAP.clear();
@@ -222,36 +253,131 @@ public class ClientWorldLoader {
         isInitialized = false;
     }
     
-    private static void disposeWorldRenderer(LevelRenderer worldRenderer) {
-        if (worldRenderer == CLIENT.levelRenderer) {
+    private static void disposeWorldRenderer(@Nullable LevelRenderer worldRenderer) {
+        if (worldRenderer == null) {
+            return;
+        }
+        Minecraft mc = client();
+        LevelRenderer mainRenderer = mc != null ? mc.levelRenderer : null;
+        disposeSecondaryWorldRenderer(
+            worldRenderer,
+            mainRenderer,
+            Function.identity(),
+            ClientWorldLoader::withSwitchedLevelRenderer,
+            renderer -> renderer.setLevel(null),
+            LevelRenderer::close
+        );
+    }
+
+    /**
+     * Disposes every non-main renderer independently so a failure on one renderer cannot prevent
+     * remaining secondary renderers from releasing their resources and worker threads.
+     */
+    static <R, E> void disposeSecondaryWorldRenderers(
+        Iterable<R> renderers,
+        @Nullable R mainRenderer,
+        Function<R, @Nullable E> extractorLookup,
+        BiConsumer<R, Runnable> withSwitchedRenderer,
+        Consumer<E> clearExtractorLevel,
+        Consumer<R> closeRenderer
+    ) {
+        for (R renderer : renderers) {
+            disposeSecondaryWorldRenderer(
+                renderer,
+                mainRenderer,
+                extractorLookup,
+                withSwitchedRenderer,
+                clearExtractorLevel,
+                closeRenderer
+            );
+        }
+    }
+
+    /**
+     * Disposes a single secondary world renderer:
+     * <ol>
+     *   <li>Skips {@code null} or {@code mainRenderer} (owned and closed by Minecraft).</li>
+     *   <li>Calls {@code LevelExtractor.setLevel(null)} while {@code Minecraft.levelRenderer} is switched
+     *       to {@code renderer} — on MC 26.2/26.3 Sodium hooks {@code LevelExtractor.setLevel} (and looks
+     *       up {@code SodiumWorldRenderer} via {@code Minecraft.getInstance().levelRenderer}) to shut down
+     *       {@code ChunkBuilder} workers and {@code Sodium Async Cull Thread}; Sodium does not hook
+     *       {@code LevelRenderer.close()}.</li>
+     *   <li>Calls {@code LevelRenderer.close()} even if {@code setLevel(null)} threw.</li>
+     * </ol>
+     */
+    static <R, E> void disposeSecondaryWorldRenderer(
+        @Nullable R renderer,
+        @Nullable R mainRenderer,
+        Function<R, @Nullable E> extractorLookup,
+        BiConsumer<R, Runnable> withSwitchedRenderer,
+        Consumer<E> clearExtractorLevel,
+        Consumer<R> closeRenderer
+    ) {
+        if (renderer == null || renderer == mainRenderer) {
             // the main renderer is owned and closed by Minecraft
             return;
         }
-        worldRenderer.close();
+
+        E extractor = null;
+        try {
+            extractor = extractorLookup.apply(renderer);
+        }
+        catch (Throwable e) {
+            LOGGER.error("Failed to look up LevelExtractor while disposing secondary LevelRenderer", e);
+        }
+
+        if (extractor != null) {
+            E finalExtractor = extractor;
+            try {
+                withSwitchedRenderer.accept(renderer, () -> clearExtractorLevel.accept(finalExtractor));
+            }
+            catch (Throwable e) {
+                LOGGER.error("Failed to clear LevelExtractor level while disposing secondary LevelRenderer", e);
+            }
+        }
+        else {
+            LOGGER.warn("No LevelExtractor found while disposing secondary LevelRenderer; skipping setLevel(null)");
+        }
+
+        try {
+            closeRenderer.accept(renderer);
+        }
+        catch (Throwable e) {
+            LOGGER.error("Failed to close secondary LevelRenderer", e);
+        }
     }
     
     private static void disposeDimensionDynamically(ResourceKey<Level> dimension) {
-        Validate.notNull(CLIENT.player, "player is null");
-        Validate.notNull(CLIENT.level, "level is null");
+        Minecraft mc = client();
+        Validate.notNull(mc.player, "player is null");
+        Validate.notNull(mc.level, "level is null");
         Validate.isTrue(
-            CLIENT.level.dimension() != dimension,
+            mc.level.dimension() != dimension,
             "Cannot dispose current dimension"
         );
         Validate.isTrue(
-            CLIENT.player.level().dimension() != dimension,
+            mc.player.level().dimension() != dimension,
             "Cannot dispose current dimension"
         );
-        Validate.isTrue(CLIENT.isSameThread(), "not on client thread");
+        Validate.isTrue(mc.isSameThread(), "not on client thread");
         
         LevelRenderer worldRenderer = WORLD_RENDERER_MAP.get(dimension);
         disposeWorldRenderer(worldRenderer);
+        net.minecraft.client.particle.ParticleEngine particles = PARTICLE_ENGINE_MAP.remove(dimension);
+        if (particles != null && particles != mc.particleEngine) {
+            try {
+                particles.setLevel(null);
+            }
+            catch (Throwable e) {
+                LOGGER.error("Failed to clear ParticleEngine for dimension {}", dimension.identifier(), e);
+            }
+        }
         WORLD_RENDERER_MAP.remove(dimension);
-        PARTICLE_ENGINE_MAP.remove(dimension);
         if (worldRenderer != null) {
             RENDERER_TO_PARTICLE_ENGINE.remove(worldRenderer);
         }
         
-        Validate.isTrue(CLIENT.levelRenderer != worldRenderer);
+        Validate.isTrue(mc.levelRenderer != worldRenderer);
         
         ClientLevel clientWorld = CLIENT_WORLD_MAP.get(dimension);
         ((IEClientWorld) clientWorld).ip_resetWorldRendererRef();
@@ -272,7 +398,7 @@ public class ClientWorldLoader {
             LOGGER.error("The entities of that dimension was not cleared before removal");
         }
         
-        CLIENT.gameRenderer.resetData();
+        mc.gameRenderer.resetData();
         
         CLIENT_DIMENSION_DYNAMIC_REMOVE_EVENT.invoker().accept(dimension);
     }
@@ -311,7 +437,7 @@ public class ClientWorldLoader {
     @NotNull
     public static ClientLevel getWorld(ResourceKey<Level> dimension) {
         Validate.notNull(dimension, "dimension is null");
-        Validate.isTrue(CLIENT.isSameThread());
+        Validate.isTrue(client().isSameThread());
         
         initializeIfNeeded();
         
@@ -331,7 +457,7 @@ public class ClientWorldLoader {
     @Nullable
     public static ClientLevel getOptionalWorld(ResourceKey<Level> dimension) {
         Validate.notNull(dimension, "dimension is null");
-        Validate.isTrue(CLIENT.isSameThread(), "not on client thread");
+        Validate.isTrue(client().isSameThread(), "not on client thread");
         
         if (getServerDimensions().contains(dimension)) {
             return getWorld(dimension);
@@ -360,31 +486,32 @@ public class ClientWorldLoader {
     @SuppressWarnings("ConstantValue")
     public static void initializeIfNeeded() {
         if (!isInitialized) {
+            Minecraft mc = client();
             Validate.isTrue(
-                CLIENT.level != null, "level is null"
+                mc.level != null, "level is null"
             );
             // note: client.levelRenderer is not necessarily not null due to mixin
             Validate.isTrue(
-                CLIENT.levelRenderer != null, "levelRenderer is null"
+                mc.levelRenderer != null, "levelRenderer is null"
             );
             
             Validate.notNull(
-                CLIENT.player,
+                mc.player,
                 "player is null. This may be caused by prior initialization failure. The log may provide useful information."
             );
             Validate.isTrue(
-                CLIENT.player.level() == CLIENT.level,
+                mc.player.level() == mc.level,
                 "The player level is not the same as client level"
             );
             
-            ResourceKey<Level> playerDimension = CLIENT.level.dimension();
-            CLIENT_WORLD_MAP.put(playerDimension, CLIENT.level);
-            WORLD_RENDERER_MAP.put(playerDimension, CLIENT.levelRenderer);
-            PARTICLE_ENGINE_MAP.put(playerDimension, CLIENT.particleEngine);
-            RENDERER_TO_PARTICLE_ENGINE.put(CLIENT.levelRenderer, CLIENT.particleEngine);
+            ResourceKey<Level> playerDimension = mc.level.dimension();
+            CLIENT_WORLD_MAP.put(playerDimension, mc.level);
+            WORLD_RENDERER_MAP.put(playerDimension, mc.levelRenderer);
+            PARTICLE_ENGINE_MAP.put(playerDimension, mc.particleEngine);
+            RENDERER_TO_PARTICLE_ENGINE.put(mc.levelRenderer, mc.particleEngine);
             RENDER_HELPER_MAP.put(
-                CLIENT.level.dimension(),
-                new DimensionRenderHelper(CLIENT.level)
+                mc.level.dimension(),
+                new DimensionRenderHelper(mc.level)
             );
             
             isInitialized = true;
@@ -393,8 +520,9 @@ public class ClientWorldLoader {
     
     @SuppressWarnings("DataFlowIssue")
     private static ClientLevel createSecondaryClientWorld(ResourceKey<Level> dimension) {
-        Validate.notNull(CLIENT.player, "player is null");
-        Validate.isTrue(CLIENT.isSameThread(), "not on client thread");
+        Minecraft mc = client();
+        Validate.notNull(mc.player, "player is null");
+        Validate.isTrue(mc.isSameThread(), "not on client thread");
 
         Set<ResourceKey<Level>> dimIds = getServerDimensions();
         if (!dimIds.contains(dimension)) {
@@ -407,22 +535,24 @@ public class ClientWorldLoader {
 
         int chunkLoadDistance = 3; // my own chunk manager doesn't need it
 
+        LevelRenderer createdWorldRenderer = null;
         ClientLevel newWorld;
         try {
             // each dimension has its own LevelRenderer
             // (they share the entity/block entity dispatchers, render buffers, and render states)
             LevelRenderer worldRenderer = new LevelRenderer(
-                CLIENT,
-                CLIENT.getEntityRenderDispatcher(),
-                CLIENT.getBlockEntityRenderDispatcher(),
-                CLIENT.renderBuffers(),
-                CLIENT.gameRenderer.getGameRenderState(),
-                CLIENT.gameRenderer.getFeatureRenderDispatcher()
+                mc,
+                mc.getEntityRenderDispatcher(),
+                mc.getBlockEntityRenderDispatcher(),
+                mc.renderBuffers(),
+                mc.gameRenderer.getGameRenderState(),
+                mc.gameRenderer.getFeatureRenderDispatcher()
             );
+            createdWorldRenderer = worldRenderer;
 
-            ClientPacketListener mainNetHandler = CLIENT.player.connection;
-            assert CLIENT.level != null;
-            Map<MapId, MapItemSavedData> mapData = ((IEClientLevel_Accessor) CLIENT.level).ip_getMapData();
+            ClientPacketListener mainNetHandler = mc.player.connection;
+            assert mc.level != null;
+            Map<MapId, MapItemSavedData> mapData = ((IEClientLevel_Accessor) mc.level).ip_getMapData();
 
             Validate.notNull(
                 dimIdToDimTypeId, "dimension type mapping is missing"
@@ -437,9 +567,9 @@ public class ClientWorldLoader {
             }
 
             ClientLevel.ClientLevelData currentProperty =
-                (ClientLevel.ClientLevelData) ((IEWorld) CLIENT.level).ip_getLevelData();
+                (ClientLevel.ClientLevelData) ((IEWorld) mc.level).ip_getLevelData();
             RegistryAccess registryManager = mainNetHandler.registryAccess();
-            int simulationDistance = CLIENT.level.getServerSimulationDistance();
+            int simulationDistance = mc.level.getServerSimulationDistance();
 
             Holder<DimensionType> dimensionType = registryManager
                 .lookupOrThrow(Registries.DIMENSION_TYPE)
@@ -463,16 +593,16 @@ public class ClientWorldLoader {
                 chunkLoadDistance,
                 simulationDistance,// seems that client world does not use this
                 worldRenderer,
-                CLIENT.level.isDebug(),
-                CLIENT.level.getBiomeManager().biomeZoomSeed,
-                CLIENT.level.getSeaLevel()
+                mc.level.isDebug(),
+                mc.level.getBiomeManager().biomeZoomSeed,
+                mc.level.getSeaLevel()
             );
 
             // all worlds share the same map data map
             ((IEClientLevel_Accessor) newWorld).ip_setMapData(mapData);
 
             // all worlds share the same tick rate manager
-            ((IEClientWorld) newWorld).ip_setTickRateManager(CLIENT.level.tickRateManager());
+            ((IEClientWorld) newWorld).ip_setTickRateManager(mc.level.tickRateManager());
 
             // Sodium keeps its world renderer in the LevelRenderer referenced by Minecraft.levelRenderer,
             // so that field must point to the right renderer while setting the level and reloading resources
@@ -480,14 +610,14 @@ public class ClientWorldLoader {
             net.minecraft.client.particle.ParticleEngine worldParticles =
                 new net.minecraft.client.particle.ParticleEngine(
                     newWorld,
-                    ((qouteall.imm_ptl.core.mixin.client.particle.IEParticleEngineAccess) CLIENT.particleEngine).ip_getResources()
+                    ((qouteall.imm_ptl.core.mixin.client.particle.IEParticleEngineAccess) mc.particleEngine).ip_getResources()
                 );
             PARTICLE_ENGINE_MAP.put(dimension, worldParticles);
             RENDERER_TO_PARTICLE_ENGINE.put(worldRenderer, worldParticles);
             ClientLevel finalNewWorld = newWorld;
             withSwitchedLevelRenderer(worldRenderer, () -> {
                 worldRenderer.setLevel(finalNewWorld);
-                worldRenderer.onResourceManagerReload(CLIENT.getResourceManager());
+                worldRenderer.onResourceManagerReload(mc.getResourceManager());
             });
             // the cloud renderer of the secondary renderer is not a registered reload listener: load its texture now
             net.minecraft.client.renderer.CloudRenderer clouds =
@@ -495,8 +625,8 @@ public class ClientWorldLoader {
             qouteall.imm_ptl.core.mixin.client.render.IECloudRenderer cloudAccess =
                 (qouteall.imm_ptl.core.mixin.client.render.IECloudRenderer) clouds;
             cloudAccess.ip_apply(
-                cloudAccess.ip_prepare(CLIENT.getResourceManager(), Profiler.get()),
-                CLIENT.getResourceManager(), Profiler.get()
+                cloudAccess.ip_prepare(mc.getResourceManager(), Profiler.get()),
+                mc.getResourceManager(), Profiler.get()
             );
 
             CLIENT_WORLD_MAP.put(dimension, newWorld);
@@ -505,6 +635,15 @@ public class ClientWorldLoader {
             LOGGER.info("Client World Created {}", dimension.identifier());
         }
         catch (Exception e) {
+            if (createdWorldRenderer != null) {
+                disposeWorldRenderer(createdWorldRenderer);
+                WORLD_RENDERER_MAP.remove(dimension, createdWorldRenderer);
+                net.minecraft.client.particle.ParticleEngine createdParticles =
+                    RENDERER_TO_PARTICLE_ENGINE.remove(createdWorldRenderer);
+                if (createdParticles != null) {
+                    PARTICLE_ENGINE_MAP.remove(dimension, createdParticles);
+                }
+            }
             throw new IllegalStateException(
                 "Creating Client World " + dimension.identifier() + " " + CLIENT_WORLD_MAP.keySet(),
                 e
@@ -521,8 +660,9 @@ public class ClientWorldLoader {
     }
 
     public static Set<ResourceKey<Level>> getServerDimensions() {
-        assert CLIENT.player != null;
-        return CLIENT.player.connection.levels();
+        Minecraft mc = client();
+        assert mc.player != null;
+        return mc.player.connection.levels();
     }
     
     public static Collection<ClientLevel> getClientWorlds() {
@@ -542,14 +682,15 @@ public class ClientWorldLoader {
      */
     @SuppressWarnings({"ReassignedVariable", "DataFlowIssue"})
     public static <T> T withSwitchedWorld(ClientLevel newWorld, Supplier<T> supplier) {
-        Validate.isTrue(CLIENT.isSameThread(), "not on client thread");
-        Validate.isTrue(CLIENT.player != null, "player is null");
+        Minecraft mc = client();
+        Validate.isTrue(mc.isSameThread(), "not on client thread");
+        Validate.isTrue(mc.player != null, "player is null");
         
-        ClientPacketListener networkHandler = CLIENT.getConnection();
+        ClientPacketListener networkHandler = mc.getConnection();
         assert networkHandler != null;
         
-        ClientLevel originalWorld = CLIENT.level;
-        LevelRenderer originalWorldRenderer = CLIENT.levelRenderer;
+        ClientLevel originalWorld = mc.level;
+        LevelRenderer originalWorldRenderer = mc.levelRenderer;
         ClientLevel originalNetHandlerWorld = networkHandler.getLevel();
         boolean originalIsWorldSwitched = isWorldSwitched;
         
@@ -557,8 +698,8 @@ public class ClientWorldLoader {
         
         Validate.notNull(newWorldRenderer, "new world renderer is null");
         
-        CLIENT.level = newWorld;
-        ((IEMinecraftClient) CLIENT).ip_setWorldRenderer(newWorldRenderer);
+        mc.level = newWorld;
+        ((IEMinecraftClient) mc).ip_setWorldRenderer(newWorldRenderer);
         ((IEClientPlayNetworkHandler) networkHandler).ip_setWorld(newWorld);
         isWorldSwitched = true;
         
@@ -566,15 +707,15 @@ public class ClientWorldLoader {
             return supplier.get();
         }
         finally {
-            if (CLIENT.level != newWorld) {
+            if (mc.level != newWorld) {
                 LOGGER.error("Respawn packet should not be redirected");
-                originalWorld = CLIENT.level;
-                originalWorldRenderer = CLIENT.levelRenderer;
+                originalWorld = mc.level;
+                originalWorldRenderer = mc.levelRenderer;
                 // client.levelRenderer is not final by mixin.
             }
             
-            CLIENT.level = originalWorld;
-            ((IEMinecraftClient) CLIENT).ip_setWorldRenderer(originalWorldRenderer);
+            mc.level = originalWorld;
+            ((IEMinecraftClient) mc).ip_setWorldRenderer(originalWorldRenderer);
             ((IEClientPlayNetworkHandler) networkHandler).ip_setWorld(originalNetHandlerWorld);
             isWorldSwitched = originalIsWorldSwitched;
         }
@@ -604,13 +745,27 @@ public class ClientWorldLoader {
      * Temporarily makes {@code Minecraft.levelRenderer} point to the given renderer.
      */
     public static void withSwitchedLevelRenderer(LevelRenderer renderer, Runnable runnable) {
-        LevelRenderer original = CLIENT.levelRenderer;
-        ((IEMinecraftClient) CLIENT).ip_setWorldRenderer(renderer);
+        Minecraft mc = client();
+        LevelRenderer original = mc.levelRenderer;
+        boolean addedTempParticles = original != null
+            && !RENDERER_TO_PARTICLE_ENGINE.containsKey(original)
+            && mc.particleEngine != null;
+        if (addedTempParticles) {
+            RENDERER_TO_PARTICLE_ENGINE.put(original, mc.particleEngine);
+        }
+        ((IEMinecraftClient) mc).ip_setWorldRenderer(renderer);
         try {
             runnable.run();
         }
         finally {
-            ((IEMinecraftClient) CLIENT).ip_setWorldRenderer(original);
+            try {
+                ((IEMinecraftClient) mc).ip_setWorldRenderer(original);
+            }
+            finally {
+                if (addedTempParticles) {
+                    RENDERER_TO_PARTICLE_ENGINE.remove(original);
+                }
+            }
         }
     }
 

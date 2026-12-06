@@ -36,13 +36,11 @@ public class TransformationManager {
     private static long interpolationStartTime = 0;
     private static long interpolationEndTime = 1;
     
-    public static final Minecraft client = Minecraft.getInstance();
-    
     public static boolean isIsometricView = false;
     public static float isometricViewLength = 50;
     
     public static DQuaternion getPlayerCameraRotation() {
-        LocalPlayer player = client.player;
+        LocalPlayer player = Minecraft.getInstance().player;
         if (player == null) {
             return DQuaternion.identity;
         }
@@ -134,6 +132,7 @@ public class TransformationManager {
         Portal portal
     ) {
         if (portal.getRotation() != null) {
+            Minecraft client = Minecraft.getInstance();
             LocalPlayer player = client.player;
             
             // finalRot = rawCameraRotation * gravity * animationDelta * portalRot
@@ -253,6 +252,7 @@ public class TransformationManager {
      * convention (near mapped to -1/0, far mapped to +1).
      */
     public static Matrix4f getIsometricProjection() {
+        Minecraft client = Minecraft.getInstance();
         int w = client.getWindow().getWidth();
         int h = client.getWindow().getHeight();
         boolean zZeroToOne = RenderSystem.getDevice().isZZeroToOne();
@@ -264,6 +264,7 @@ public class TransformationManager {
      * so {@code Frustum} / {@code FrustumIntersection} culls chunks cleanly against the orthographic box.
      */
     public static Matrix4f getIsometricCullingProjection() {
+        Minecraft client = Minecraft.getInstance();
         int w = client.getWindow().getWidth();
         int h = client.getWindow().getHeight();
         boolean zZeroToOne = RenderSystem.getDevice().isZZeroToOne();
@@ -293,13 +294,13 @@ public class TransformationManager {
             isometricViewLength = (Float.isFinite(viewLength) && viewLength > 0.01f) ? viewLength : 50.0f;
             isIsometricView = true;
             
-            client.smartCull = false;
+            Minecraft.getInstance().smartCull = false;
         }
         
         public static void disableIsometricView() {
             isIsometricView = false;
             
-            client.smartCull = true;
+            Minecraft.getInstance().smartCull = true;
         }
     }
     

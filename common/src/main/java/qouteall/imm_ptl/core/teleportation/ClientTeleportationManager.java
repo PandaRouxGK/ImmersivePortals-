@@ -60,8 +60,6 @@ import java.util.function.Function;
 public class ClientTeleportationManager {
     private static final Logger LOGGER = LogUtils.getLogger();
     
-    public static final Minecraft client = Minecraft.getInstance();
-    
     public static long tickTimeForTeleportation = 0;
     private static long lastTeleportGameTime = 0;
     private static long teleportTickTimeLimit = 0;
@@ -102,6 +100,7 @@ public class ClientTeleportationManager {
         Vec3 pos,
         boolean forceAccept
     ) {
+        Minecraft client = Minecraft.getInstance();
         if (!forceAccept) {
             if (isTeleportingFrequently()) {
                 return;
@@ -127,6 +126,7 @@ public class ClientTeleportationManager {
         
         isTeleportingFrame = false;
         
+        Minecraft client = Minecraft.getInstance();
         if (client.level == null || client.player == null) {
             lastPlayerEyePos = null;
             return;
@@ -207,6 +207,7 @@ public class ClientTeleportationManager {
     // return null if failed
     @Nullable
     private static TeleportationUtil.Teleportation tryTeleport(float partialTicks) {
+        Minecraft client = Minecraft.getInstance();
         LocalPlayer player = client.player;
         assert player != null;
         
@@ -312,7 +313,7 @@ public class ClientTeleportationManager {
     }
     
     public static Vec3 getPlayerEyePos(float partialTick) {
-        return client.player.getEyePosition(partialTick);
+        return Minecraft.getInstance().player.getEyePosition(partialTick);
     }
     
     private static void teleportPlayer(
@@ -327,6 +328,7 @@ public class ClientTeleportationManager {
         
         lastTeleportGameTime = tickTimeForTeleportation;
         
+        Minecraft client = Minecraft.getInstance();
         LocalPlayer player = client.player;
         Validate.isTrue(player != null);
         
@@ -430,6 +432,7 @@ public class ClientTeleportationManager {
     public static void forceTeleportPlayer(ResourceKey<Level> toDimension, Vec3 destination) {
         LOGGER.info("client player force teleported {} {}", toDimension.identifier(), destination);
         
+        Minecraft client = Minecraft.getInstance();
         ClientLevel fromWorld = client.level;
         assert fromWorld != null;
         ResourceKey<Level> fromDimension = fromWorld.dimension();
@@ -466,6 +469,7 @@ public class ClientTeleportationManager {
         ResourceKey<Level> toDimension = toWorld.dimension();
         ResourceKey<Level> fromDimension = fromWorld.dimension();
         
+        Minecraft client = Minecraft.getInstance();
         ((IEClientPlayNetworkHandler) client.getConnection()).ip_setWorld(toWorld);
         
         fromWorld.removeEntity(player.getId(), Entity.RemovalReason.CHANGED_DIMENSION);
@@ -528,7 +532,7 @@ public class ClientTeleportationManager {
     }
     
     private static void changePlayerMotionIfCollidingWithPortal() {
-        LocalPlayer player = client.player;
+        LocalPlayer player = Minecraft.getInstance().player;
         
         Portal portal = ((IEEntity) player).ip_getCollidingPortal();
         

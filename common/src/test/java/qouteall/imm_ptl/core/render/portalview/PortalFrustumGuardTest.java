@@ -286,6 +286,48 @@ class PortalFrustumGuardTest {
         }
     }
 
+    @Test
+    void nestedPortalContentHalfSpaceAndSmartCullGuardsFilterProperly() {
+        Vec3 planeOrigin = new Vec3(10.0, 64.0, 0.0);
+        Vec3 contentNormal = new Vec3(0.0, 0.0, 1.0); // visible half-space is z > 0
+
+        // Valid nested portal 15 blocks into the destination room (z in [14.999, 15.001])
+        assertTrue(PortalFrustumGuard.isAabbOnContentSideOfPlane(
+            8.0, 62.0, 14.999, 12.0, 67.0, 15.001, planeOrigin, contentNormal, 1e-3
+        ));
+
+        // Perpendicular nested portal touching the clip plane and extending into +Z (z in [0.0, 3.0])
+        assertTrue(PortalFrustumGuard.isAabbOnContentSideOfPlane(
+            14.0, 62.0, 0.0, 14.002, 67.0, 3.0, planeOrigin, contentNormal, 1e-3
+        ));
+
+        // Reverse/parallel portal coplanar with clip plane (even when wide or offset in X/Y)
+        assertFalse(PortalFrustumGuard.isAabbOnContentSideOfPlane(
+            2.0, 60.0, -0.0005, 18.0, 70.0, 0.0005, planeOrigin, contentNormal, 1e-3
+        ));
+
+        // Portal strictly on the camera side (between virtual camera and parent exit plane, z < 0)
+        assertFalse(PortalFrustumGuard.isAabbOnContentSideOfPlane(
+            8.0, 62.0, -5.001, 12.0, 67.0, -4.999, planeOrigin, contentNormal, 1e-3
+        ));
+
+        // Negative normal (-X content direction: visible half-space is x < 10)
+        Vec3 negXNormal = new Vec3(-1.0, 0.0, 0.0);
+        assertTrue(PortalFrustumGuard.isAabbOnContentSideOfPlane(
+            -5.0, 62.0, -2.0, -4.998, 67.0, 2.0, planeOrigin, negXNormal, 1e-3
+        ));
+        assertFalse(PortalFrustumGuard.isAabbOnContentSideOfPlane(
+            12.0, 62.0, -2.0, 12.002, 67.0, 2.0, planeOrigin, negXNormal, 1e-3
+        ));
+
+        // Cave/occlusion culling guard: allowed only at depth 1 when virtual camera is in open space
+        assertTrue(PortalFrustumGuard.shouldEnablePortalSmartCull(1, true, false));
+        assertFalse(PortalFrustumGuard.shouldEnablePortalSmartCull(1, false, false));
+        assertFalse(PortalFrustumGuard.shouldEnablePortalSmartCull(1, true, true));
+        assertFalse(PortalFrustumGuard.shouldEnablePortalSmartCull(2, true, false));
+        assertFalse(PortalFrustumGuard.shouldEnablePortalSmartCull(2, true, true));
+    }
+
     private static ClassNode readClassNode(String resourcePath, int flags) throws Exception {
         try (InputStream in = PortalFrustumGuardTest.class.getClassLoader().getResourceAsStream(resourcePath)) {
             assertNotNull(in, "Missing class resource: " + resourcePath);
