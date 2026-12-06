@@ -185,7 +185,7 @@ public class ImmPtlChunkTracking {
             ServerLevel world = server.getLevel(dimension);
             if (world == null) {
                 LOGGER.warn("Dimension not loaded {} in chunk loader {}", dimension, chunkLoader);
-                return;
+                continue;
             }
             
             playerInfo.visibleDimensions.add(dimension);

@@ -145,4 +145,44 @@ public final class PortalFrustumGuard {
             && isFiniteMatrix(obliqueProjection)
             && isFiniteMatrix(normalProjection);
     }
+
+    /**
+     * Returns {@code true} iff at least one corner of the axis-aligned box lies strictly on the
+     * visible (content) side of the plane passing through {@code planeOrigin} with inward unit
+     * normal {@code planeNormal}: {@code max_{p in AABB} (p - planeOrigin) . planeNormal > epsilon}.
+     * <p>
+     * Used when collecting nested portals inside a parent portal's destination so portals wholly on
+     * the camera side of or coplanar with the parent's exit clip plane (including offset/wide
+     * reverse portals) are never collected or drawn in front of the parent pane.
+     */
+    public static boolean isAabbOnContentSideOfPlane(
+        double minX, double minY, double minZ,
+        double maxX, double maxY, double maxZ,
+        Vec3 planeOrigin, Vec3 planeNormal, double epsilon
+    ) {
+        if (!isFiniteVec3(planeOrigin) || !isFiniteVec3(planeNormal)) {
+            return true;
+        }
+        double px = planeNormal.x >= 0.0 ? maxX : minX;
+        double py = planeNormal.y >= 0.0 ? maxY : minY;
+        double pz = planeNormal.z >= 0.0 ? maxZ : minZ;
+        double maxSignedDist = (px - planeOrigin.x) * planeNormal.x
+            + (py - planeOrigin.y) * planeNormal.y
+            + (pz - planeOrigin.z) * planeNormal.z;
+        return Double.isFinite(maxSignedDist) && maxSignedDist > epsilon;
+    }
+
+    /**
+     * Decides whether cave/occlusion culling ({@code CameraRenderState.smartCull}) is safe to enable
+     * for a portal view. Always disabled for depth-2+ nested views and whenever the virtual camera
+     * block is solid, because cave culling from inside terrain culls visible destination chunks and
+     * causes nested portal views to flicker or show empty sky.
+     */
+    public static boolean shouldEnablePortalSmartCull(
+        int viewDepth,
+        boolean baseShouldEnable,
+        boolean cameraInsideSolidBlock
+    ) {
+        return viewDepth == 1 && baseShouldEnable && !cameraInsideSolidBlock;
+    }
 }

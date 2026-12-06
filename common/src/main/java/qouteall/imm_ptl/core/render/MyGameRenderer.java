@@ -45,8 +45,6 @@ import java.util.Stack;
 import java.util.function.Consumer;
 
 public class MyGameRenderer {
-    public static final Minecraft client = Minecraft.getInstance();
-    
     private static final LimitedLogger limitedLogger = new LimitedLogger(10);
     
 //    public static final int MAX_SECONDARY_BUFFER_NUM = 2;

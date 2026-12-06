@@ -23,19 +23,17 @@ import qouteall.imm_ptl.core.teleportation.ClientTeleportationManager;
 // if view bobbing make the camera go through portal before the actual player go through portal,
 //  it will also render cross-portal
 public class CrossPortalViewRendering {
-    public static final Minecraft client = Minecraft.getInstance();
-    
     // if rendered, return true
     public static boolean renderCrossPortalView() {
         return false;
     }
     
     private static boolean isFrontView() {
-        return client.options.getCameraType().isMirrored();
+        return Minecraft.getInstance().options.getCameraType().isMirrored();
     }
     
     private static boolean isThirdPerson() {
-        return !client.options.getCameraType().isFirstPerson();
+        return !Minecraft.getInstance().options.getCameraType().isFirstPerson();
     }
     
     /**
@@ -47,7 +45,7 @@ public class CrossPortalViewRendering {
     }
     
     private static double getThirdPersonMaxDistance() {
-        return 4.0d * ScaleUtils.computeThirdPersonScale(client.player);
+        return 4.0d * ScaleUtils.computeThirdPersonScale(Minecraft.getInstance().player);
     }
     
     //    private static Vec3d getThirdPersonCameraPos(Portal portalHit, Camera resuableCamera) {
