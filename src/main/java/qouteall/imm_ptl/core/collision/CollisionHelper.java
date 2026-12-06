@@ -524,13 +524,13 @@ public class CollisionHelper {
     @Environment(EnvType.CLIENT)
     private static void updateClientStagnateStatus() {
         if (thisTickStagnate && lastTickStagnate) {
-            Minecraft.getInstance().gui.hud.setOverlayMessage(
+            Minecraft.getInstance().gui.setOverlayMessage(
                 Component.translatable("imm_ptl.stagnate_movement"),
                 false
             );
         }
         else if (!thisTickStagnate && lastTickStagnate) {
-            Minecraft.getInstance().gui.hud.setOverlayMessage(
+            Minecraft.getInstance().gui.setOverlayMessage(
                 Component.literal(""),
                 false
             );

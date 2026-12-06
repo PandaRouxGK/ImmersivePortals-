@@ -75,12 +75,9 @@ public class ImmPtlViewArea extends ViewArea {
     ) {
         super(
             sectionBuilder,
-            world.getMinY(),
-            world.getMaxY(),
-            world.getMinSectionY(),
-            world.getMaxSectionY(),
+            world,
             r,
-            worldRenderer.sectionOcclusionGraph()
+            worldRenderer
         );
         this.factory = sectionBuilder;
         this.minSectionY = world.getMinSectionY();

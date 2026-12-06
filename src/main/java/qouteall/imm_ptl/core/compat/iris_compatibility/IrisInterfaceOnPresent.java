@@ -10,7 +10,7 @@ import com.mojang.blaze3d.pipeline.TextureTarget;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.shadows.ShadowRenderer;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.extract.LevelExtractor;
+import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
@@ -115,7 +115,7 @@ public class IrisInterfaceOnPresent extends IrisInterface.Invoker {
     }
 
     @Override
-    public void syncExtractorBeforeExtract(LevelExtractor extractor) {
-        IrisViewPipelines.syncExtractorBeforeExtract(extractor);
+    public void syncExtractorBeforeExtract(LevelRenderer renderer) {
+        IrisViewPipelines.syncExtractorBeforeExtract(renderer);
     }
 }

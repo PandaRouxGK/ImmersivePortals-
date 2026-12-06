@@ -34,12 +34,6 @@ public abstract class MixinMinecraft implements IEMinecraftClient {
     @Shadow
     @Final
     public LevelRenderer levelRenderer;
-    
-    // 26.x: the extractor is bound to one ClientLevel and feeds the renderer of that dimension
-    @Mutable
-    @Shadow
-    @Final
-    public net.minecraft.client.renderer.extract.LevelExtractor levelExtractor;
 
     // 26.x: each dimension has its own particle engine, it is switched together with the renderer
     @Mutable
@@ -168,14 +162,19 @@ public abstract class MixinMinecraft implements IEMinecraftClient {
         }
     }
     
+    // make the level renderer (and SkyRenderer) draw into the offscreen target when rendering a portal destination
+    @Inject(method = "getMainRenderTarget", at = @At("HEAD"), cancellable = true)
+    private void ip_overrideMainRenderTarget(CallbackInfoReturnable<com.mojang.blaze3d.pipeline.RenderTarget> cir) {
+        com.mojang.blaze3d.pipeline.RenderTarget override =
+            qouteall.imm_ptl.core.render.portalview.PortalViewRenderer.getActiveTargetOverride();
+        if (override != null) {
+            cir.setReturnValue(override);
+        }
+    }
+
     @Override
     public void ip_setWorldRenderer(LevelRenderer r) {
         levelRenderer = r;
-        net.minecraft.client.renderer.extract.LevelExtractor extractor =
-            ClientWorldLoader.getExtractorOfRenderer(r);
-        if (extractor != null) {
-            levelExtractor = extractor;
-        }
         net.minecraft.client.particle.ParticleEngine engine = ClientWorldLoader.getParticleEngineOfRenderer(r);
         if (engine != null) {
             particleEngine = engine;

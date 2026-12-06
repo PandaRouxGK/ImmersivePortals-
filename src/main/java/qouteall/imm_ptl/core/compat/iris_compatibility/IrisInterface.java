@@ -2,7 +2,7 @@ package qouteall.imm_ptl.core.compat.iris_compatibility;
 
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.extract.LevelExtractor;
+import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
@@ -132,7 +132,7 @@ public class IrisInterface {
          * would crash Sodium's {@code GlBufferArena} on stride mismatch during {@code extract()}) or,
          * when shaders are disabled, stale Iris-only chunk settings after shaders were toggled OFF.
          */
-        public void syncExtractorBeforeExtract(LevelExtractor extractor) {}
+        public void syncExtractorBeforeExtract(LevelRenderer renderer) {}
     }
 
     public static Invoker invoker = new Invoker();

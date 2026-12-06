@@ -43,7 +43,7 @@ public class DimLibConfigScreen extends Screen {
     public void onClose() {
         DimLibConfig.save();
         if (this.minecraft != null) {
-            this.minecraft.gui.setScreen(this.parent);
+            this.minecraft.setScreen(this.parent);
         }
     }
 }

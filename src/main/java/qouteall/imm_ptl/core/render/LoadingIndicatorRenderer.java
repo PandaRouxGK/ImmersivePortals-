@@ -65,6 +65,7 @@ public class LoadingIndicatorRenderer extends EntityRenderer<LoadingIndicatorEnt
                 state.lines[i],
                 true,
                 state.lightCoords,
+                state.distanceToCameraSq,
                 cameraState
             );
             poseStack.popPose();

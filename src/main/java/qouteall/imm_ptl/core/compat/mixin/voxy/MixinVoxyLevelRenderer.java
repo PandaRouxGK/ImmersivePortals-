@@ -39,7 +39,7 @@ public class MixinVoxyLevelRenderer {
         VoxyCompat.onShutdownRenderer((LevelRenderer) (Object) this);
     }
 
-    @Inject(method = "render", at = @At("RETURN"), require = 0)
+    @Inject(method = "renderLevel", at = @At("RETURN"), require = 0)
     private void ip_clearVoxyIrisViewportAfterPortalView(CallbackInfo ci) {
         VoxyCompat.onLevelRenderReturn((LevelRenderer) (Object) this);
     }

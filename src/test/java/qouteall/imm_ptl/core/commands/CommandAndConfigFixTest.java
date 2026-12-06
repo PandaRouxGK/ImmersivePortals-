@@ -168,17 +168,19 @@ class CommandAndConfigFixTest {
             }
         }
 
-        // Ensure reload_world_renderer does not call removed LevelRenderer.allChanged()
+        // Ensure reload_world_renderer calls MC 26.1's LevelRenderer.allChanged()
+        boolean callsLevelRendererAllChanged = false;
         for (MethodNode method : outer.methods) {
             for (AbstractInsnNode insn : method.instructions) {
-                if (insn instanceof MethodInsnNode call) {
-                    assertFalse(
-                        "net/minecraft/client/renderer/LevelRenderer".equals(call.owner) && "allChanged".equals(call.name),
-                        "MC 26.3 moved allChanged() from LevelRenderer to LevelExtractor"
-                    );
+                if (insn instanceof MethodInsnNode call
+                    && "net/minecraft/client/renderer/LevelRenderer".equals(call.owner)
+                    && "allChanged".equals(call.name)
+                ) {
+                    callsLevelRendererAllChanged = true;
                 }
             }
         }
+        assertTrue(callsLevelRendererAllChanged, "MC 26.1 reload_world_renderer must call LevelRenderer.allChanged()");
     }
 
     @Test

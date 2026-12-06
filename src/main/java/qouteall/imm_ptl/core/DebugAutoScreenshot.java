@@ -33,7 +33,7 @@ public class DebugAutoScreenshot {
                 int index = ticksInWorld / interval;
                 LOGGER.info("Taking screenshot {}", index);
                 Screenshot.grab(
-                    client.gameDirectory, client.gameRenderer.mainRenderTarget(),
+                    client.gameDirectory, client.getMainRenderTarget(),
                     message -> LOGGER.info("Screenshot: {}", message.getString())
                 );
                 if (index >= 3) {

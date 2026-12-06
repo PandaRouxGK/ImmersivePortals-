@@ -9,6 +9,7 @@
     "iris.MixinIrisLevelExtractor",
     "iris.MixinIrisCommonUniforms",
     "iris.MixinIrisShaderCreator",
+    "iris.MixinIrisSodiumPrograms",
     "iris.MixinIrisHandRenderer",
     "euphoria.MixinEuphoriaDimensionShaderRefresh",
     "fwa.MixinFancyWorldAnimationsClient",

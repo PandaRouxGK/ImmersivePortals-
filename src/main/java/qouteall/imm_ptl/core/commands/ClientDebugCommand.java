@@ -17,7 +17,6 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.ViewArea;
-import net.minecraft.client.renderer.extract.LevelExtractor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
@@ -361,7 +360,7 @@ public class ClientDebugCommand {
             .executes(context -> {
                 Minecraft.getInstance().execute(() -> {
                     ClientWorldLoader.disposeRenderHelpers();
-                    Minecraft.getInstance().levelExtractor.allChanged();
+                    Minecraft.getInstance().levelRenderer.allChanged();
                 });
                 return 0;
             })
@@ -374,7 +373,7 @@ public class ClientDebugCommand {
                 Minecraft client = Minecraft.getInstance();
                 
                 IPGlobal.CLIENT_TASK_LIST.addTask(MyTaskList.oneShotTask(() -> {
-                    client.gui.setScreen(IPConfigGUI.createClothConfigScreen(null));
+                    client.setScreen(IPConfigGUI.createClothConfigScreen(null));
                 }));
                 return 0;
             })
@@ -721,19 +720,19 @@ public class ClientDebugCommand {
         ) {
             return String.valueOf(immPtlViewArea.getManagedSectionNum());
         }
-        LevelExtractor extractor = ClientWorldLoader.WORLD_EXTRACTOR_MAP.get(dimension);
-        if (extractor != null) {
-            String stats = extractor.sectionStatistics();
+        if (worldRenderer != null) {
+            String stats = worldRenderer.getSectionStatistics();
             if (stats != null) {
                 return stats;
             }
         }
-        ViewArea viewArea = worldRenderer != null ? worldRenderer.viewArea() : null;
+        ViewArea viewArea = worldRenderer instanceof qouteall.imm_ptl.core.ducks.IELevelRendererPortal iePortal
+            ? iePortal.ip_getViewArea() : null;
         if (viewArea instanceof ImmPtlViewArea immPtlViewArea) {
             return String.valueOf(immPtlViewArea.getManagedSectionNum());
         }
-        if (viewArea != null) {
-            return String.valueOf(viewArea.sectionCount());
+        if (viewArea != null && viewArea.sections != null) {
+            return String.valueOf(viewArea.sections.length);
         }
         return "N/A";
     }
@@ -747,7 +746,8 @@ public class ClientDebugCommand {
         ) {
             return immPtlViewArea.getDebugString();
         }
-        ViewArea viewArea = worldRenderer != null ? worldRenderer.viewArea() : null;
+        ViewArea viewArea = worldRenderer instanceof qouteall.imm_ptl.core.ducks.IELevelRendererPortal iePortal
+            ? iePortal.ip_getViewArea() : null;
         if (viewArea instanceof ImmPtlViewArea immPtlViewArea) {
             return immPtlViewArea.getDebugString();
         }

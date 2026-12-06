@@ -1,3 +1,10 @@
+26.1.0-beta.1
+
+- Backported Immersive Portals Continued to Minecraft 26.1 / 26.1.1 / 26.1.2 (Fabric) with unified bytecode compatibility across all three 26.1.x releases.
+- Adapted the Blaze3D portal view renderer (`PortalViewRenderer`), standard-Z oblique near-plane clipping (`ObliqueProjection`) & isometric view (`TransformationManager`), `LevelRenderer` (`update` / `extractLevel` / `renderLevel`), `Minecraft.getMainRenderTarget()` target override, `GpuDevice.presentFrame()` dynamic ring-buffer growth, and `ImmPtlClientChunkMap.getLoadedEmptySections()` for MC 26.1.x.
+- Adapted optional compatibility mixins for Sodium 0.9.x and Iris 1.11.4+26.1 (including `SodiumPrograms.transformShaders` terrain clipping alongside `ShaderCreator.create`), plus Voxy, Euphoria Patcher, Litematica, EntityCulling, Fancy World Animations, and Sound Physics Remastered.
+- Includes all `beta.2` fixes: cross-portal sounds, Vivecraft VR camera orientation / stereo frame-snap / asymmetric frustum / eye-buffer `Globals.ScreenSize` compositing, `/portal tp <entities> <dim> <dest>`, `/portal debug` dedicated-server & O(N²) fixes, `CustomPortalGenManager` `reversible: true`, `ClientDebugCommand` registration, `CommandStickItem` modern attribute IDs, `reducedPortalRendering` caps, cleaned Cloth Config UI, and updated Wiki & Discord links.
+
 26.2.0-beta.2
 
 - Fixed cross-portal sounds: restored player physical-world tracking in `RenderStates` / `CrossPortalSound`, replaced broken volume subtraction & double attenuation with combined-path range culling (`dEnter + dExit < soundRadius`), added one-way portal fallback lookup, and hooked `playLocalSound(Entity, ...)` and `playSeededSound(Entity, Entity, ...)` in `MixinClientLevel_Sound`.

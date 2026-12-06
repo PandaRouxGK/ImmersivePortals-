@@ -164,7 +164,7 @@ public class LoadingIndicatorEntity extends Entity {
     
     @Environment(EnvType.CLIENT)
     private void showMessageClient() {
-        Minecraft.getInstance().gui.hud.setOverlayMessage(
+        Minecraft.getInstance().gui.setOverlayMessage(
             getText(), false
         );
     }

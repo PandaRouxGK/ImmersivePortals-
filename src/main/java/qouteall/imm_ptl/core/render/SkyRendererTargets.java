@@ -28,12 +28,7 @@ public final class SkyRendererTargets {
     }
 
     public static void sync(@Nullable LevelRenderer levelRenderer, @Nullable RenderTarget target) {
-        if (levelRenderer == null || target == null) {
-            return;
-        }
-        SkyRenderer skyRenderer = levelRenderer.skyRenderer();
-        if (skyRenderer != null && skyRenderer.renderTarget != target) {
-            skyRenderer.renderTarget = target;
-        }
+        // In Minecraft 26.1, SkyRenderer queries Minecraft.getInstance().getMainRenderTarget() dynamically
+        // on every draw call rather than caching a RenderTarget field at construction time.
     }
 }

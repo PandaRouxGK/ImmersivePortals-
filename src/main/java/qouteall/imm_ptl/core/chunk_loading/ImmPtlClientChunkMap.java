@@ -252,40 +252,20 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
     
     @Override
     public void onLightUpdate(LightLayer lightType, SectionPos chunkSectionPos) {
-        // vanilla uses Minecraft.levelExtractor, which belongs to the player's dimension: use this level's extractor
-        net.minecraft.client.renderer.extract.LevelExtractor extractor =
-            qouteall.imm_ptl.core.ClientWorldLoader.WORLD_EXTRACTOR_MAP.get(this.level.dimension());
-        if (extractor == null && Minecraft.getInstance().level == this.level) {
-            extractor = Minecraft.getInstance().levelExtractor;
+        // vanilla uses Minecraft.levelRenderer, which belongs to the player's dimension: use this level's renderer
+        net.minecraft.client.renderer.LevelRenderer renderer =
+            qouteall.imm_ptl.core.ClientWorldLoader.WORLD_RENDERER_MAP.get(this.level.dimension());
+        if (renderer == null && Minecraft.getInstance().level == this.level) {
+            renderer = Minecraft.getInstance().levelRenderer;
         }
-        if (extractor != null) {
-            extractor.setSectionDirty(chunkSectionPos.x(), chunkSectionPos.y(), chunkSectionPos.z());
+        if (renderer != null) {
+            renderer.setSectionDirty(chunkSectionPos.x(), chunkSectionPos.y(), chunkSectionPos.z());
         }
     }
 
     @Override
-    public LongOpenHashSet addedEmptySections() {
-        return updateTrackingBuffers.addedEmptySections();
-    }
-
-    @Override
-    public LongOpenHashSet removedEmptySections() {
-        return updateTrackingBuffers.removedEmptySections();
-    }
-
-    @Override
-    public LongOpenHashSet addedLoadedChunks() {
-        return updateTrackingBuffers.addedLoadedChunks();
-    }
-
-    @Override
-    public LongOpenHashSet removedLoadedChunks() {
-        return updateTrackingBuffers.removedLoadedChunks();
-    }
-
-    @Override
-    public void flipUpdateTrackingSets() {
-        updateTrackingBuffers.flip();
+    public LongOpenHashSet getLoadedEmptySections() {
+        return updateTrackingBuffers.loadedEmptySections();
     }
 
     @Override
@@ -313,6 +293,7 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
         private final LongOpenHashSet[] removedEmptySections = new LongOpenHashSet[BUFFER_COUNT];
         private final LongOpenHashSet[] addedLoadedChunks = new LongOpenHashSet[BUFFER_COUNT];
         private final LongOpenHashSet[] removedLoadedChunks = new LongOpenHashSet[BUFFER_COUNT];
+        private final LongOpenHashSet loadedEmptySections = new LongOpenHashSet();
         private int updatingSetsIndex = 0;
 
         UpdateTrackingBuffers() {
@@ -322,6 +303,10 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
                 addedLoadedChunks[i] = new LongOpenHashSet();
                 removedLoadedChunks[i] = new LongOpenHashSet();
             }
+        }
+
+        LongOpenHashSet loadedEmptySections() {
+            return loadedEmptySections;
         }
 
         LongOpenHashSet addedEmptySections() {
@@ -360,6 +345,7 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
                     long secLong = SectionPos.asLong(pos.x(), chunk.getSectionYFromSectionIndex(i), pos.z());
                     addedEmptySections[idx].add(secLong);
                     removedEmptySections[idx].remove(secLong);
+                    loadedEmptySections.add(secLong);
                 }
             }
         }
@@ -374,6 +360,7 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
                     long secLong = SectionPos.asLong(chunkX, minSectionY + i, chunkZ);
                     addedEmptySections[idx].add(secLong);
                     removedEmptySections[idx].remove(secLong);
+                    loadedEmptySections.add(secLong);
                 }
             }
         }
@@ -387,10 +374,12 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
                 if (sections[i].hasOnlyAir()) {
                     addedEmptySections[idx].add(secLong);
                     removedEmptySections[idx].remove(secLong);
+                    loadedEmptySections.add(secLong);
                 }
                 else {
                     removedEmptySections[idx].add(secLong);
                     addedEmptySections[idx].remove(secLong);
+                    loadedEmptySections.remove(secLong);
                 }
             }
         }
@@ -402,10 +391,12 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
                 if (sectionHasOnlyAir[i]) {
                     addedEmptySections[idx].add(secLong);
                     removedEmptySections[idx].remove(secLong);
+                    loadedEmptySections.add(secLong);
                 }
                 else {
                     removedEmptySections[idx].add(secLong);
                     addedEmptySections[idx].remove(secLong);
+                    loadedEmptySections.remove(secLong);
                 }
             }
         }
@@ -421,6 +412,7 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
                 long secLong = SectionPos.asLong(pos.x(), chunk.getSectionYFromSectionIndex(i), pos.z());
                 removedEmptySections[idx].add(secLong);
                 addedEmptySections[idx].remove(secLong);
+                loadedEmptySections.remove(secLong);
             }
         }
 
@@ -433,6 +425,7 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
                 long secLong = SectionPos.asLong(chunkX, minSectionY + i, chunkZ);
                 removedEmptySections[idx].add(secLong);
                 addedEmptySections[idx].remove(secLong);
+                loadedEmptySections.remove(secLong);
             }
         }
 
@@ -442,10 +435,12 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
             if (isEmpty) {
                 addedEmptySections[idx].add(secLong);
                 removedEmptySections[idx].remove(secLong);
+                loadedEmptySections.add(secLong);
             }
             else {
                 removedEmptySections[idx].add(secLong);
                 addedEmptySections[idx].remove(secLong);
+                loadedEmptySections.remove(secLong);
             }
         }
     }

@@ -5,7 +5,7 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.culling.Frustum;
-import net.minecraft.client.renderer.extract.LevelExtractor;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
@@ -16,14 +16,14 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import qouteall.imm_ptl.core.render.CrossPortalEntityRenderer;
 
-@Mixin(LevelExtractor.class)
+@Mixin(LevelRenderer.class)
 public class MixinLevelExtractor_CrossPortal implements qouteall.imm_ptl.core.ducks.IELevelExtractorPortal {
     @Shadow
     private @Nullable ClientLevel level;
 
     @Shadow
     @Final
-    private LevelRenderer levelRenderer;
+    private EntityRenderDispatcher entityRenderDispatcher;
 
     @Shadow
     private double prevCamRotX;
@@ -43,7 +43,7 @@ public class MixinLevelExtractor_CrossPortal implements qouteall.imm_ptl.core.du
             return;
         }
         CrossPortalEntityRenderer.extractProjections(
-            level, camera, frustum, deltaTracker, levelRenderer.entityRenderDispatcher(), output
+            level, camera, frustum, deltaTracker, entityRenderDispatcher, output
         );
     }
 }

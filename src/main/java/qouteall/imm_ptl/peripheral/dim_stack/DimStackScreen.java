@@ -286,7 +286,7 @@ public class DimStackScreen extends Screen {
         
         int insertingPosition = position + 1;
         
-        Minecraft.getInstance().gui.setScreen(
+        Minecraft.getInstance().setScreen(
             new SelectDimensionScreen(
                 this,
                 dimensionType -> {
@@ -318,7 +318,7 @@ public class DimStackScreen extends Screen {
             return;
         }
         
-        Minecraft.getInstance().gui.setScreen(new DimStackEntryEditScreen(
+        Minecraft.getInstance().setScreen(new DimStackEntryEditScreen(
             this, selected,
             () -> {
                 int newlyChangingEntryIndex = dimListWidget.children().indexOf(selected);

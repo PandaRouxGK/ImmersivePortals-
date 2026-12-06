@@ -210,11 +210,11 @@ public class DimStackManagement {
                             "qouteall.imm_ptl.peripheral.dim_stack.DimStackManagement.RemoteCallables.serverRemoveDimStack"
                         );
                     }
-                    Minecraft.getInstance().gui.setScreen(null);
+                    Minecraft.getInstance().setScreen(null);
                 }
             );
             controller.initializeAsDefault();
-            Minecraft.getInstance().gui.setScreen(controller.view);
+            Minecraft.getInstance().setScreen(controller.view);
         }
         
         public static void serverSetupDimStack(

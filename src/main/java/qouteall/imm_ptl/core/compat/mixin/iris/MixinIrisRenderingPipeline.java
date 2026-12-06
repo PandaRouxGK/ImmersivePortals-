@@ -3,7 +3,7 @@ package qouteall.imm_ptl.core.compat.mixin.iris;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
-import net.minecraft.client.renderer.extract.LevelExtractor;
+import net.minecraft.client.renderer.LevelRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import qouteall.imm_ptl.core.compat.iris_portal_view.IrisViewPipelines;
@@ -26,11 +26,11 @@ public class MixinIrisRenderingPipeline {
         require = 0,
         at = @At(
             value = "INVOKE",
-            target = "Lnet/minecraft/client/renderer/extract/LevelExtractor;allChanged()V"
+            target = "Lnet/minecraft/client/renderer/LevelRenderer;allChanged()V"
         )
     )
     private void ip_skipRedundantAllChanged(
-        LevelExtractor instance,
+        LevelRenderer instance,
         Operation<Void> original
     ) {
         if (IrisViewPipelines.shouldSkipBeginLevelRenderingAllChanged(instance)) {

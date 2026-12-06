@@ -46,7 +46,7 @@ public abstract class MixinGameRenderer_Portal implements IEGameRendererPortal {
     private LightmapRenderStateExtractor lightmapRenderStateExtractor;
     
     @Shadow
-    public abstract net.minecraft.client.renderer.state.GameRenderState gameRenderState();
+    public abstract net.minecraft.client.renderer.state.GameRenderState getGameRenderState();
     
     @Shadow
     @Final
@@ -81,7 +81,7 @@ public abstract class MixinGameRenderer_Portal implements IEGameRendererPortal {
         Matrix4f projection, net.minecraft.client.renderer.state.level.CameraRenderState cameraState, float worldPartialTicks
     ) {
         // same as the start of GameRenderer.renderLevel
-        net.minecraft.client.renderer.state.OptionsRenderState options = gameRenderState().optionsRenderState;
+        net.minecraft.client.renderer.state.OptionsRenderState options = getGameRenderState().optionsRenderState;
         Matrix4f result = new Matrix4f(projection);
 
         com.mojang.blaze3d.vertex.PoseStack bobStack = new com.mojang.blaze3d.vertex.PoseStack();
@@ -121,7 +121,7 @@ public abstract class MixinGameRenderer_Portal implements IEGameRendererPortal {
     // split (restored as in the 26.3 port by CaseBacon): one-shot render tasks, the stable timer, per-frame portal animation
     // (must run before the teleport check) and PRE_GAME_RENDER_EVENT.
     @Inject(method = "update", at = @At("HEAD"))
-    private void ip_teleportBeforeCameraUpdate(DeltaTracker deltaTracker, CallbackInfo ci) {
+    private void ip_teleportBeforeCameraUpdate(DeltaTracker deltaTracker, boolean advanceGameTime, CallbackInfo ci) {
         qouteall.imm_ptl.core.IPGlobal.PRE_TOTAL_RENDER_TASK_LIST.processTasks();
         if (minecraft.isGameLoadFinished() && minecraft.level != null && minecraft.player != null) {
             float partialTick = mainCamera.getCameraEntityPartialTicks(deltaTracker);
@@ -203,23 +203,6 @@ public abstract class MixinGameRenderer_Portal implements IEGameRendererPortal {
         PortalViewRenderer.onAfterMainLevelRender((GameRenderer) (Object) this);
     }
 
-    // make the level renderer draw into the offscreen target when rendering a portal destination
-    @Inject(method = "mainRenderTarget", at = @At("HEAD"), cancellable = true)
-    private void ip_overrideMainRenderTarget(CallbackInfoReturnable<RenderTarget> cir) {
-        RenderTarget override = PortalViewRenderer.getActiveTargetOverride();
-        RenderTarget target = override != null ? override : mainRenderTarget;
-        // SkyRenderer draws into the RenderTarget it captured when it was created (not the frame graph's target).
-        // LevelRenderer.render asks for mainRenderTarget() first, so keep the current renderer's sky on that target.
-        qouteall.imm_ptl.core.render.SkyRendererTargets.sync(minecraft.levelRenderer, target);
-        if (override != null) {
-            cir.setReturnValue(override);
-        }
-    }
-
-    @Shadow
-    @Final
-    private RenderTarget mainRenderTarget;
-
     @Override
     public void ip_onPlayerChangedDimension(net.minecraft.client.multiplayer.ClientLevel toWorld, net.minecraft.world.phys.Vec3 eyePos) {
         // The camera's environment probe (fog/sky/cloud colour, sun angle, lightmap factors) still holds the OLD level and
@@ -273,7 +256,7 @@ public abstract class MixinGameRenderer_Portal implements IEGameRendererPortal {
     public void ip_updateGlobalSettingsForView(
         DeltaTracker deltaTracker, net.minecraft.world.phys.Vec3 cameraPos, int targetWidth, int targetHeight
     ) {
-        net.minecraft.client.renderer.state.GameRenderState state = gameRenderState();
+        net.minecraft.client.renderer.state.GameRenderState state = getGameRenderState();
         globalSettingsUniform.update(
             targetWidth > 0 ? targetWidth : state.windowRenderState.width,
             targetHeight > 0 ? targetHeight : state.windowRenderState.height,
@@ -290,7 +273,7 @@ public abstract class MixinGameRenderer_Portal implements IEGameRendererPortal {
     public void ip_updateGlobalSettingsScreenSize(
         int targetWidth, int targetHeight, net.minecraft.world.phys.Vec3 cameraPos
     ) {
-        net.minecraft.client.renderer.state.GameRenderState state = gameRenderState();
+        net.minecraft.client.renderer.state.GameRenderState state = getGameRenderState();
         globalSettingsUniform.update(
             targetWidth > 0 ? targetWidth : state.windowRenderState.width,
             targetHeight > 0 ? targetHeight : state.windowRenderState.height,

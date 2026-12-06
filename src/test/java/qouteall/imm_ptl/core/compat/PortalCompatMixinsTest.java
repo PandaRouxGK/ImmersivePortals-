@@ -263,7 +263,7 @@ class PortalCompatMixinsTest {
         MethodNode m1 = new MethodNode(Opcodes.ACC_PUBLIC, "beginLevelRendering", "()V", null, null);
         m1.instructions.add(new MethodInsnNode(
             Opcodes.INVOKEVIRTUAL,
-            "net/minecraft/client/renderer/extract/LevelExtractor",
+            "net/minecraft/client/renderer/LevelRenderer",
             "allChanged",
             "()V",
             false
@@ -275,14 +275,14 @@ class PortalCompatMixinsTest {
         MethodNode m2 = new MethodNode(Opcodes.ACC_PUBLIC, "beginLevelRendering", "()V", null, null);
         m2.instructions.add(new MethodInsnNode(
             Opcodes.INVOKEVIRTUAL,
-            "net/minecraft/client/renderer/extract/LevelExtractor",
+            "net/minecraft/client/renderer/LevelRenderer",
             "allChanged",
             "()V",
             false
         ));
         m2.instructions.add(new MethodInsnNode(
             Opcodes.INVOKEVIRTUAL,
-            "net/minecraft/client/renderer/extract/LevelExtractor",
+            "net/minecraft/client/renderer/LevelRenderer",
             "allChanged",
             "()V",
             false
@@ -308,8 +308,17 @@ class PortalCompatMixinsTest {
 
         partialExtractor.methods.add(new MethodNode(
             Opcodes.ACC_PUBLIC,
-            "extract",
+            "extractLevel",
             "(Lnet/minecraft/client/DeltaTracker;Lnet/minecraft/client/Camera;F)V",
+            null,
+            null
+        ));
+        assertFalse(IPCompatMixinPlugin.matchesIrisLevelExtractor(partialExtractor));
+
+        partialExtractor.methods.add(new MethodNode(
+            Opcodes.ACC_PUBLIC,
+            "update",
+            "(Lnet/minecraft/client/Camera;)V",
             null,
             null
         ));

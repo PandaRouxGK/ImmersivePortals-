@@ -37,7 +37,7 @@ public class ScaleUtils {
             
             doScalingForEntity(player, portal);
             
-            IECamera camera = (IECamera) client.gameRenderer.mainCamera();
+            IECamera camera = (IECamera) client.gameRenderer.getMainCamera();
             camera.ip_setCameraY(
                 ((float) (camera.ip_getCameraY() * portal.getScaling())),
                 ((float) (camera.ip_getLastCameraY() * portal.getScaling()))

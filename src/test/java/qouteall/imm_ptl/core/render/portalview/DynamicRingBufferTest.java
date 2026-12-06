@@ -326,12 +326,12 @@ class DynamicRingBufferTest {
         assertTrue(ringMethods.contains("rotate()V"));
         assertTrue(ringMethods.contains("close()V"));
 
-        ClassNode encoderNode = readClassNode("com/mojang/blaze3d/systems/CommandEncoder.class");
-        Set<String> encoderMethods = new HashSet<>();
-        for (MethodNode m : encoderNode.methods) {
-            encoderMethods.add(m.name + m.desc);
+        ClassNode deviceNode = readClassNode("com/mojang/blaze3d/systems/GpuDevice.class");
+        Set<String> deviceMethods = new HashSet<>();
+        for (MethodNode m : deviceNode.methods) {
+            deviceMethods.add(m.name + m.desc);
         }
-        assertTrue(encoderMethods.contains("submit()V"));
+        assertTrue(deviceMethods.contains("presentFrame()V"));
 
         try (InputStream in = DynamicRingBufferTest.class.getClassLoader().getResourceAsStream("imm_ptl.mixins.json")) {
             assertNotNull(in, "imm_ptl.mixins.json must be on classpath");

@@ -10,7 +10,6 @@
  */
 package qouteall.imm_ptl.core.compat.iris_portal_view;
 
-import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
@@ -23,7 +22,7 @@ import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
 import net.irisshaders.iris.shadows.ShadowRenderer;
 import net.irisshaders.iris.uniforms.CapturedRenderingState;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.extract.LevelExtractor;
+import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
@@ -107,7 +106,7 @@ public final class IrisViewPipelines {
         );
     }
 
-    public static void onLevelExtractorSynced(@Nullable LevelExtractor extractor) {
+    public static void onLevelExtractorSynced(@Nullable LevelRenderer extractor) {
         SETTINGS_TRACKER.recordSynced(extractor, captureWorldSettings());
     }
 
@@ -116,18 +115,18 @@ public final class IrisViewPipelines {
      * Records the synced settings for {@code extractor} and, on the main world render, clears
      * Iris' global {@code reloadRequired} flag.
      */
-    public static void onBeginLevelRenderingAllChanged(@Nullable LevelExtractor extractor) {
+    public static void onBeginLevelRenderingAllChanged(@Nullable LevelRenderer extractor) {
         onLevelExtractorSynced(extractor);
         if (active == null) {
             WorldRenderingSettings.INSTANCE.clearReloadRequired();
         }
     }
 
-    public static void onLevelExtractorCleared(@Nullable LevelExtractor extractor) {
+    public static void onLevelExtractorCleared(@Nullable LevelRenderer extractor) {
         SETTINGS_TRACKER.clearExtractor(extractor);
     }
 
-    public static boolean shouldSkipBeginLevelRenderingAllChanged(@Nullable LevelExtractor extractor) {
+    public static boolean shouldSkipBeginLevelRenderingAllChanged(@Nullable LevelRenderer extractor) {
         boolean skip = SETTINGS_TRACKER.shouldSkipAllChanged(extractor, captureWorldSettings());
         if (skip && active == null) {
             WorldRenderingSettings.INSTANCE.clearReloadRequired();
@@ -135,7 +134,7 @@ public final class IrisViewPipelines {
         return skip;
     }
 
-    public static boolean shouldSkipPreparePipelineAllChanged(@Nullable LevelExtractor extractor) {
+    public static boolean shouldSkipPreparePipelineAllChanged(@Nullable LevelRenderer extractor) {
         return SETTINGS_TRACKER.shouldSkipAllChanged(extractor, captureWorldSettings());
     }
 
@@ -195,7 +194,7 @@ public final class IrisViewPipelines {
         return PortalViewIrisPolicy.isIdleExpired(lastUsedNanos, nowNanos, timeoutNanos);
     }
 
-    public static void syncExtractorBeforeExtract(@Nullable LevelExtractor extractor) {
+    public static void syncExtractorBeforeExtract(@Nullable LevelRenderer extractor) {
         if (extractor == null) {
             return;
         }
@@ -275,7 +274,7 @@ public final class IrisViewPipelines {
         if (existing != null) {
             existing.destroyBuffers();
         }
-        return new TextureTarget("Portal view (Iris)", width, height, true, GpuFormat.RGBA8_UNORM);
+        return new TextureTarget("Portal view (Iris)", width, height, true);
     }
 
     /**

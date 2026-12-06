@@ -252,24 +252,24 @@ public class TransformationManager {
     public static final float ISOMETRIC_FAR = 2000.0f;
 
     /**
-     * Reverse-Z orthographic projection matching MC 26.2 Blaze3D's {@code Projection.getMatrix}
-     * convention (far mapped to 0/-1, near mapped to +1, compatible with both OpenGL and Vulkan).
+     * Orthographic projection matching MC 26.1 Blaze3D's standard-Z {@code Projection.getMatrix}
+     * convention (near mapped to -1/0, far mapped to +1).
      */
     public static Matrix4f getIsometricProjection() {
         int w = client.getWindow().getWidth();
         int h = client.getWindow().getHeight();
-        boolean zZeroToOne = RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
-        return createIsometricProjection(w, h, isometricViewLength, zZeroToOne, true);
+        boolean zZeroToOne = RenderSystem.getDevice().isZZeroToOne();
+        return createIsometricProjection(w, h, isometricViewLength, zZeroToOne, false);
     }
 
     /**
-     * Non-reversed orthographic projection matching vanilla {@code Camera.createProjectionMatrixForCulling()}
+     * Standard-Z orthographic projection matching vanilla {@code Camera.createProjectionMatrixForCulling()}
      * so {@code Frustum} / {@code FrustumIntersection} culls chunks cleanly against the orthographic box.
      */
     public static Matrix4f getIsometricCullingProjection() {
         int w = client.getWindow().getWidth();
         int h = client.getWindow().getHeight();
-        boolean zZeroToOne = RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
+        boolean zZeroToOne = RenderSystem.getDevice().isZZeroToOne();
         return createIsometricProjection(w, h, isometricViewLength, zZeroToOne, false);
     }
 

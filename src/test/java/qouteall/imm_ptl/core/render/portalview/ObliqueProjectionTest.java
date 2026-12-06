@@ -12,9 +12,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ObliqueProjectionTest {
-    private static Matrix4f reversedZPerspective(float fovDeg, float aspect, float zNear, float zFar, boolean zZeroToOne) {
-        // Matches MC 26.2 Projection.getMatrix(): near and far are swapped so zNear -> 1.0, zFar -> 0.0 (or -1.0)
-        return new Matrix4f().setPerspective((float) Math.toRadians(fovDeg), aspect, zFar, zNear, zZeroToOne);
+    private static Matrix4f standardZPerspective(float fovDeg, float aspect, float zNear, float zFar, boolean zZeroToOne) {
+        // Matches MC 26.1 Projection.getMatrix(): standard Z where zNear -> -1.0 (or 0.0) and zFar -> +1.0
+        return new Matrix4f().setPerspective((float) Math.toRadians(fovDeg), aspect, zNear, zFar, zZeroToOne);
     }
 
     private static float projectNdcZ(Matrix4f projection, float x, float y, float z) {
@@ -25,33 +25,33 @@ class ObliqueProjectionTest {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void normalObliquePlaneMapsPlaneToNearAndKeepsBehindSide(boolean zZeroToOne) {
-        Matrix4f proj = reversedZPerspective(70.0f, 16.0f / 9.0f, 0.05f, 256.0f, zZeroToOne);
-        float zFarNdc = zZeroToOne ? 0.0f : -1.0f;
+        Matrix4f proj = standardZPerspective(70.0f, 16.0f / 9.0f, 0.05f, 256.0f, zZeroToOne);
+        float zNearNdc = zZeroToOne ? 0.0f : -1.0f;
 
         // Plane at z = -5 facing -Z (normal = (0, 0, -1), d = -5 => kept side is z <= -5)
         float a = 0.0f, b = 0.0f, c = -1.0f, d = -5.0f;
         Matrix4f oblique = ObliqueProjection.apply(proj, a, b, c, d, zZeroToOne);
 
-        // Points ON the plane map to physical near plane z_ndc = 1.0
-        assertEquals(1.0f, projectNdcZ(oblique, 0.0f, 0.0f, -5.0f), 1e-4f);
-        assertEquals(1.0f, projectNdcZ(oblique, 2.0f, -1.5f, -5.0f), 1e-4f);
+        // Points ON the plane map to physical near plane z_ndc = zNearNdc (-1 or 0)
+        assertEquals(zNearNdc, projectNdcZ(oblique, 0.0f, 0.0f, -5.0f), 1e-4f);
+        assertEquals(zNearNdc, projectNdcZ(oblique, 2.0f, -1.5f, -5.0f), 1e-4f);
 
-        // Points behind the plane (kept side, z < -5) lie strictly inside [zFarNdc, 1.0)
+        // Points behind the plane (kept side, z < -5) lie strictly inside (zNearNdc, 1.0]
         float keptZ = projectNdcZ(oblique, 0.5f, 0.25f, -20.0f);
-        assertTrue(keptZ >= zFarNdc && keptZ < 1.0f, "Expected kept z in [" + zFarNdc + ", 1), got " + keptZ);
+        assertTrue(keptZ > zNearNdc && keptZ <= 1.0f, "Expected kept z in (" + zNearNdc + ", 1], got " + keptZ);
 
-        // Points in front of the plane (clipped side, -5 < z < -0.05) exceed 1.0 and get clipped
+        // Points in front of the plane (clipped side, -5 < z < -0.05) fall below zNearNdc and get clipped
         float clippedZ = projectNdcZ(oblique, 0.0f, 0.0f, -2.0f);
-        assertTrue(clippedZ > 1.0f, "Expected clipped z > 1, got " + clippedZ);
+        assertTrue(clippedZ < zNearNdc, "Expected clipped z < " + zNearNdc + ", got " + clippedZ);
     }
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void mirroredSteepObliquePlaneUsesCorrectClipSpaceCorner(boolean zZeroToOne) {
-        Matrix4f baseProj = reversedZPerspective(90.0f, 16.0f / 9.0f, 0.05f, 256.0f, zZeroToOne);
+        Matrix4f baseProj = standardZPerspective(90.0f, 16.0f / 9.0f, 0.05f, 256.0f, zZeroToOne);
         // X-flipped projection used for mirrors in PortalViewRenderer
         Matrix4f mirrorProj = new Matrix4f().scaling(-1.0f, 1.0f, 1.0f).mul(baseProj);
-        float zFarNdc = zZeroToOne ? 0.0f : -1.0f;
+        float zNearNdc = zZeroToOne ? 0.0f : -1.0f;
 
         // Steeply angled mirror plane in eye space (~75 degrees off-axis) passing through (0, 0, -4)
         Vector3f normal = new Vector3f(0.9659f, 0.0f, -0.2588f).normalize();
@@ -59,35 +59,33 @@ class ObliqueProjectionTest {
 
         Matrix4f oblique = ObliqueProjection.apply(mirrorProj, normal.x, normal.y, normal.z, d, zZeroToOne);
 
-        // Points on the steep plane still map to z_ndc = 1.0
-        assertEquals(1.0f, projectNdcZ(oblique, 0.0f, 0.0f, -4.0f), 1e-4f);
+        // Points on the steep plane still map to z_ndc = zNearNdc
+        assertEquals(zNearNdc, projectNdcZ(oblique, 0.0f, 0.0f, -4.0f), 1e-4f);
         // Move along tangent (normal.z, 0, -normal.x) staying on plane
         Vector3f onPlane2 = new Vector3f(0.0f, 1.0f, -4.0f).add(normal.z * 2.0f, 0.0f, -normal.x * 2.0f);
-        assertEquals(1.0f, projectNdcZ(oblique, onPlane2.x, onPlane2.y, onPlane2.z), 1e-4f);
+        assertEquals(zNearNdc, projectNdcZ(oblique, onPlane2.x, onPlane2.y, onPlane2.z), 1e-4f);
 
-        // Kept point behind the plane (moved along +normal) MUST be strictly inside [zFarNdc, 1.0)
-        // Before the clip-space covector fix, X-flip picked the opposite corner on steep mirrors,
-        // causing cDotQ to shrink/flip negative and inverting or clipping the kept region.
+        // Kept point behind the plane (moved along +normal) MUST be strictly inside (zNearNdc, 1.0]
         Vector3f keptPoint = new Vector3f(0.0f, 0.0f, -4.0f).add(new Vector3f(normal).mul(10.0f));
         float keptZ = projectNdcZ(oblique, keptPoint.x, keptPoint.y, keptPoint.z);
-        assertTrue(keptZ >= zFarNdc && keptZ < 1.0f, "Expected mirrored kept z in [" + zFarNdc + ", 1), got " + keptZ);
+        assertTrue(keptZ > zNearNdc && keptZ <= 1.0f, "Expected mirrored kept z in (" + zNearNdc + ", 1], got " + keptZ);
 
-        // Clipped point in front of the plane (moved along -normal) exceeds 1.0
+        // Clipped point in front of the plane (moved along -normal) falls below zNearNdc
         Vector3f clippedPoint = new Vector3f(0.0f, 0.0f, -4.0f).add(new Vector3f(normal).mul(-1.0f));
         float clippedZ = projectNdcZ(oblique, clippedPoint.x, clippedPoint.y, clippedPoint.z);
-        assertTrue(clippedZ > 1.0f, "Expected mirrored clipped z > 1, got " + clippedZ);
+        assertTrue(clippedZ < zNearNdc, "Expected mirrored clipped z < " + zNearNdc + ", got " + clippedZ);
 
-        // Far-plane kept corner in eye space must map to zFarNdc (not pushed in front of far)
+        // Far-plane kept corner in eye space must map to +1.0 (not pushed beyond far)
         Matrix4f inv = mirrorProj.invert(new Matrix4f());
         Vector4f cClip = inv.transpose(new Matrix4f()).transform(new Vector4f(normal.x, normal.y, normal.z, d));
-        Vector4f farCorner = inv.transform(new Vector4f(Math.signum(cClip.x), Math.signum(cClip.y), zFarNdc, 1.0f));
+        Vector4f farCorner = inv.transform(new Vector4f(Math.signum(cClip.x), Math.signum(cClip.y), 1.0f, 1.0f));
         float farZ = projectNdcZ(oblique, farCorner.x / farCorner.w, farCorner.y / farCorner.w, farCorner.z / farCorner.w);
-        assertEquals(zFarNdc, farZ, 1e-4f);
+        assertEquals(1.0f, farZ, 1e-4f);
     }
 
     @Test
     void tiltedProjectionObliquePlanePreservesNearAndKeptSide() {
-        Matrix4f baseProj = reversedZPerspective(70.0f, 16.0f / 9.0f, 0.05f, 256.0f, true);
+        Matrix4f baseProj = standardZPerspective(70.0f, 16.0f / 9.0f, 0.05f, 256.0f, true);
         // Simulate hurt-tilt / nausea roll baked into projection
         Matrix4f tiltedProj = new Matrix4f(baseProj).rotateZ((float) Math.toRadians(35.0));
 
@@ -96,10 +94,10 @@ class ObliqueProjectionTest {
 
         Matrix4f oblique = ObliqueProjection.apply(tiltedProj, normal.x, normal.y, normal.z, d, true);
 
-        assertEquals(1.0f, projectNdcZ(oblique, 0.0f, 0.0f, -6.0f), 1e-4f);
+        assertEquals(0.0f, projectNdcZ(oblique, 0.0f, 0.0f, -6.0f), 1e-4f);
         Vector3f kept = new Vector3f(0.0f, 0.0f, -6.0f).add(new Vector3f(normal).mul(8.0f));
         float keptZ = projectNdcZ(oblique, kept.x, kept.y, kept.z);
-        assertTrue(keptZ >= 0.0f && keptZ < 1.0f, "Expected tilted kept z in [0, 1), got " + keptZ);
+        assertTrue(keptZ > 0.0f && keptZ <= 1.0f, "Expected tilted kept z in (0, 1], got " + keptZ);
     }
 
     @Test

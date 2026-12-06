@@ -41,10 +41,11 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
     private static final String LITEMATICA_MIXIN_PACKAGE = "qouteall.imm_ptl.core.compat.mixin.litematica.";
     private static final String SODIUM_MIXIN_PACKAGE = "qouteall.imm_ptl.core.compat.mixin.sodium.";
     static final String IRIS_SUPPORTED = ">=1.11.0 <1.13.0";
-    private static final String LEVEL_EXTRACTOR = "net/minecraft/client/renderer/extract/LevelExtractor";
+    private static final String LEVEL_RENDERER = "net/minecraft/client/renderer/LevelRenderer";
     private static final String LEVEL_RENDERER_DESC = "Lnet/minecraft/client/renderer/LevelRenderer;";
-    private static final String LEVEL_EXTRACTOR_EXTRACT_DESC =
+    private static final String LEVEL_RENDERER_EXTRACT_DESC =
         "(Lnet/minecraft/client/DeltaTracker;Lnet/minecraft/client/Camera;F)V";
+    private static final String LEVEL_RENDERER_UPDATE_DESC = "(Lnet/minecraft/client/Camera;)V";
     private static final String CLIENT_LEVEL_DESC = "Lnet/minecraft/client/multiplayer/ClientLevel;";
     private static final String SODIUM_WORLD_RENDERER_DESC =
         "Lnet/caffeinemc/mods/sodium/client/render/SodiumWorldRenderer;";
@@ -69,7 +70,8 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
     private static final String LEVEL_RENDERER_RENDER_DESC =
         "(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;Lnet/minecraft/client/DeltaTracker;Z"
             + "Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lorg/joml/Matrix4fc;"
-            + "Lcom/mojang/blaze3d/buffers/GpuBufferSlice;Lorg/joml/Vector4f;Z)V";
+            + "Lcom/mojang/blaze3d/buffers/GpuBufferSlice;Lorg/joml/Vector4f;Z"
+            + "Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;)V";
     private static final String EC_IGNORES_CULLING_DESC =
         "(Lnet/minecraft/world/entity/Entity;)Z";
 
@@ -83,6 +85,15 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
             + "Lnet/irisshaders/iris/uniforms/FrameUpdateNotifier;)V";
     private static final String COMMON_UNIFORMS_ADD_DRAW_DESC =
         "(Lnet/irisshaders/iris/uniforms/buffer/DrawUniforms;)V";
+    private static final String SHADER_CREATOR_CREATE_DESC_1_11_26_1 =
+        "(Lnet/irisshaders/iris/pipeline/WorldRenderingPipeline;Ljava/lang/String;Lnet/irisshaders/iris/pipeline/programs/ShaderKey;"
+            + "Lnet/irisshaders/iris/shaderpack/programs/ProgramSource;Lnet/irisshaders/iris/shaderpack/loading/ProgramId;"
+            + "Lnet/irisshaders/iris/gl/framebuffer/GlFramebuffer;Lnet/irisshaders/iris/gl/framebuffer/GlFramebuffer;"
+            + "Lnet/irisshaders/iris/gl/blending/AlphaTest;Lcom/mojang/blaze3d/vertex/VertexFormat;"
+            + "Lnet/irisshaders/iris/gl/state/ShaderAttributeInputs;Lnet/irisshaders/iris/uniforms/FrameUpdateNotifier;"
+            + "Lnet/irisshaders/iris/pipeline/IrisRenderingPipeline;Ljava/util/function/Supplier;Lnet/irisshaders/iris/gl/state/FogMode;"
+            + "ZZZZLnet/irisshaders/iris/uniforms/custom/CustomUniforms;)"
+            + "Lnet/irisshaders/iris/pipeline/programs/ShaderSupplier;";
     private static final String SHADER_CREATOR_CREATE_DESC_1_11 =
         "(Lnet/irisshaders/iris/pipeline/WorldRenderingPipeline;Ljava/lang/String;Lnet/irisshaders/iris/pipeline/programs/ShaderKey;"
             + "Lnet/irisshaders/iris/shaderpack/programs/ProgramSource;Lnet/irisshaders/iris/shaderpack/loading/ProgramId;"
@@ -100,6 +111,9 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
             + "Lnet/irisshaders/iris/pipeline/IrisRenderingPipeline;Ljava/util/function/Supplier;Lnet/irisshaders/iris/gl/state/FogMode;"
             + "ZZZZLnet/irisshaders/iris/uniforms/custom/CustomUniforms;Lnet/irisshaders/iris/pipeline/transform/Patch;)"
             + "Lnet/irisshaders/iris/pipeline/programs/ShaderSupplier;";
+    private static final String SODIUM_PROGRAMS_TRANSFORM_DESC =
+        "(Lnet/irisshaders/iris/shaderpack/programs/ProgramSource;Lnet/irisshaders/iris/gl/blending/AlphaTest;"
+            + "Lnet/irisshaders/iris/shaderpack/programs/ProgramSet;Z)Ljava/util/Map;";
     private static final String PATCH_SODIUM_DESC =
         "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
             + "Lnet/irisshaders/iris/gl/blending/AlphaTest;Lit/unimi/dsi/fastutil/objects/Object2ObjectMap;Z)Ljava/util/Map;";
@@ -243,6 +257,8 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
                     yield matched;
                 }
                 case "MixinIrisShaderCreator" -> matchesIrisShaderCreator(node);
+                case "MixinIrisSodiumPrograms" -> FabricLoader.getInstance().isModLoaded("sodium")
+                    && matchesIrisSodiumPrograms(node);
                 case "MixinIrisHandRenderer" -> hasMethod(node, "canRender",
                     "(Lnet/minecraft/client/Camera;Lnet/minecraft/client/renderer/GameRenderer;)Z");
                 default -> false;
@@ -286,7 +302,7 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
                     ClassNode levelRenderer = bytecode.getClassNode(targetClassName);
                     yield hasMethod(voxyMixin, "voxy$createRenderer", "()V")
                         && hasMethod(voxyMixin, "voxy$shutdownRenderer", "()V")
-                        && hasMethod(levelRenderer, "render", LEVEL_RENDERER_RENDER_DESC);
+                        && hasMethod(levelRenderer, "renderLevel", LEVEL_RENDERER_RENDER_DESC);
                 }
                 case "MixinVoxyClientSessionEvents" -> {
                     ClassNode node = bytecode.getClassNode(targetClassName);
@@ -457,9 +473,8 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
             && hasMethod(node, "reload", "()V");
     }
 
-    static boolean matchesSodiumLevelExtractor(ClassNode extractor, ClassNode extension) {
-        return hasMethod(extractor, "allChanged", "()V")
-            && hasField(extractor, "levelRenderer", LEVEL_RENDERER_DESC)
+    static boolean matchesSodiumLevelExtractor(ClassNode levelRenderer, ClassNode extension) {
+        return hasMethod(levelRenderer, "allChanged", "()V")
             && hasMethod(extension, "sodium$getWorldRenderer", "()" + SODIUM_WORLD_RENDERER_DESC);
     }
 
@@ -509,8 +524,13 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
     }
 
     static boolean matchesIrisShaderCreator(ClassNode node) {
-        return matchesIrisShaderCreatorDesc(node, SHADER_CREATOR_CREATE_DESC_1_11)
+        return invokes(node, "create", SHADER_CREATOR_CREATE_DESC_1_11_26_1, TRANSFORM_PATCHER, "patchVanilla", PATCH_VANILLA_DESC)
+            || matchesIrisShaderCreatorDesc(node, SHADER_CREATOR_CREATE_DESC_1_11)
             || matchesIrisShaderCreatorDesc(node, SHADER_CREATOR_CREATE_DESC_1_12);
+    }
+
+    static boolean matchesIrisSodiumPrograms(ClassNode node) {
+        return invokes(node, "transformShaders", SODIUM_PROGRAMS_TRANSFORM_DESC, TRANSFORM_PATCHER, "patchSodium", PATCH_SODIUM_DESC);
     }
 
     private static boolean matchesIrisShaderCreatorDesc(ClassNode node, String createDesc) {
@@ -519,16 +539,17 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
     }
 
     static boolean matchesLevelRendererRender(ClassNode node) {
-        return hasMethod(node, "render", LEVEL_RENDERER_RENDER_DESC);
+        return hasMethod(node, "renderLevel", LEVEL_RENDERER_RENDER_DESC);
     }
     static boolean matchesIrisRenderingPipeline(ClassNode node) {
-        return invokes(node, "beginLevelRendering", "()V", LEVEL_EXTRACTOR, "allChanged", "()V");
+        return invokes(node, "beginLevelRendering", "()V", LEVEL_RENDERER, "allChanged", "()V");
     }
 
     static boolean matchesIrisLevelExtractor(ClassNode node) {
         return hasMethod(node, "allChanged", "()V")
             && hasMethod(node, "setLevel", "(" + CLIENT_LEVEL_DESC + ")V")
-            && hasMethod(node, "extract", LEVEL_EXTRACTOR_EXTRACT_DESC);
+            && hasMethod(node, "extractLevel", LEVEL_RENDERER_EXTRACT_DESC)
+            && hasMethod(node, "update", LEVEL_RENDERER_UPDATE_DESC);
     }
 
     private static boolean shouldApplySoundPhysicsMixin(

@@ -310,7 +310,7 @@ public class IPMcHelper {
     
     @Environment(EnvType.CLIENT)
     public static boolean isNvidiaVideocard() {
-        return com.mojang.blaze3d.systems.RenderSystem.getDevice().getDeviceInfo().vendorName().toLowerCase().contains("nvidia");
+        return com.mojang.blaze3d.systems.RenderSystem.getDevice().getVendor().toLowerCase().contains("nvidia");
     }
     
     public static FriendlyByteBuf bytesToBuf(byte[] packetBytes) {

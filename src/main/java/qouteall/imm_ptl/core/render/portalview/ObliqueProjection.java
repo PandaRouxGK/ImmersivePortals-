@@ -6,26 +6,26 @@ import org.joml.Quaternionf;
 import org.joml.Vector4f;
 
 /**
- * Oblique near-plane clipping (Eric Lengyel), adapted for the reversed-Z projection matrices of 26.x
- * (vanilla builds the projection with swapped near/far, so the physical near plane is at z_ndc = 1).
+ * Oblique near-plane clipping (Eric Lengyel), adapted for the standard-Z projection matrices of Minecraft 26.1
+ * (the physical near plane is at z_ndc = -1 for OpenGL or 0 for zero-to-one, and the far plane is at z_ndc = +1).
  * It makes the near plane of the projection coincide with an arbitrary plane, so everything between the
  * (virtual) camera and the portal plane is clipped without needing any shader support.
  */
 public class ObliqueProjection {
     /**
-     * @param projection the original reversed-Z perspective projection (may be X-flipped for mirrors or tilted by screen effects)
+     * @param projection the original standard-Z perspective projection (may be X-flipped for mirrors or tilted by screen effects)
      * @param a          eye-space clip plane a*x+b*y+c*z+d >= 0 is the kept side
      * @param zZeroToOne whether the clip space z range is [0,1] (otherwise [-1,1])
      */
     public static Matrix4f apply(Matrix4fc projection, float a, float b, float c, float d, boolean zZeroToOne) {
         Matrix4f result = new Matrix4f(projection);
-        float zFarNdc = zZeroToOne ? 0.0f : -1.0f;
+        float zNearNdc = zZeroToOne ? 0.0f : -1.0f;
 
         Matrix4f inverse = projection.invert(new Matrix4f());
         // Transform the eye-space plane covector into clip space via (P^-1)^T so the far-plane corner
         // maximizes c . q even when P is X-flipped (mirrors, m00 < 0) or rotated (hurt tilt / nausea spin).
         Vector4f clipPlane = inverse.transpose(new Matrix4f()).transform(new Vector4f(a, b, c, d));
-        Vector4f q = new Vector4f(Math.signum(clipPlane.x), Math.signum(clipPlane.y), zFarNdc, 1.0f);
+        Vector4f q = new Vector4f(Math.signum(clipPlane.x), Math.signum(clipPlane.y), 1.0f, 1.0f);
         inverse.transform(q);
         if (!Float.isFinite(q.w) || Math.abs(q.w) < 1e-8f) {
             return result;
@@ -41,13 +41,13 @@ public class ObliqueProjection {
             return result;
         }
 
-        float s = (1.0f - zFarNdc) * wClip / cDotQ;
+        float s = (1.0f - zNearNdc) * wClip / cDotQ;
 
-        // new z row = w row - s * plane
-        result.m02(projection.m03() - s * a);
-        result.m12(projection.m13() - s * b);
-        result.m22(projection.m23() - s * c);
-        result.m32(projection.m33() - s * d);
+        // new z row = zNearNdc * w row + s * plane
+        result.m02(zNearNdc * projection.m03() + s * a);
+        result.m12(zNearNdc * projection.m13() + s * b);
+        result.m22(zNearNdc * projection.m23() + s * c);
+        result.m32(zNearNdc * projection.m33() + s * d);
         return result;
     }
 

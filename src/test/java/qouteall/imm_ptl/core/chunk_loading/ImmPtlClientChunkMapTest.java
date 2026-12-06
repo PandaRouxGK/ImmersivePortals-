@@ -3,8 +3,11 @@ package qouteall.imm_ptl.core.chunk_loading;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import net.minecraft.SharedConstants;
 import net.minecraft.core.SectionPos;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.ChunkPos;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.io.InputStream;
@@ -17,15 +20,17 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ImmPtlClientChunkMapTest {
 
+    @BeforeAll
+    static void bootstrapRegistries() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
     @Test
-    void overridesAllMinecraft26_2ClientChunkCacheUpdateTrackingMethods() throws NoSuchMethodException {
+    void overridesAllMinecraft26_1ClientChunkCacheUpdateTrackingMethods() throws NoSuchMethodException {
         Class<?> clazz = ImmPtlClientChunkMap.class;
         List<Method> required = List.of(
-            clazz.getDeclaredMethod("addedEmptySections"),
-            clazz.getDeclaredMethod("removedEmptySections"),
-            clazz.getDeclaredMethod("addedLoadedChunks"),
-            clazz.getDeclaredMethod("removedLoadedChunks"),
-            clazz.getDeclaredMethod("flipUpdateTrackingSets"),
+            clazz.getDeclaredMethod("getLoadedEmptySections"),
             clazz.getDeclaredMethod("onSectionEmptinessChanged", int.class, int.class, int.class, boolean.class)
         );
         for (Method method : required) {

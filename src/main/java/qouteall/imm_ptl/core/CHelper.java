@@ -91,7 +91,7 @@ public class CHelper {
     }
     
     public static void printChat(Component text) {
-        Minecraft.getInstance().gui.hud.getChat().addClientSystemMessage(text);
+        Minecraft.getInstance().gui.getChat().addClientSystemMessage(text);
     }
     
     public static void openLinkConfirmScreen(
@@ -99,7 +99,7 @@ public class CHelper {
         String link
     ) {
         Minecraft client = Minecraft.getInstance();
-        client.gui.setScreen(new ConfirmLinkScreen(
+        client.setScreen(new ConfirmLinkScreen(
             (result) -> {
                 if (result) {
                     try {
@@ -109,14 +109,14 @@ public class CHelper {
                         e.printStackTrace();
                     }
                 }
-                client.gui.setScreen(parent);
+                client.setScreen(parent);
             },
             link, true
         ));
     }
     
     public static Vec3 getCurrentCameraPos() {
-        return Minecraft.getInstance().gameRenderer.mainCamera().position();
+        return Minecraft.getInstance().gameRenderer.getMainCamera().position();
     }
     
     public static Iterable<Entity> getWorldEntityList(Level world) {

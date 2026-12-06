@@ -148,7 +148,7 @@ public class DimStackEntryEditScreen extends Screen {
                 
                 editing.entry.bedrockReplacementStr = bedrockBlockField.getValue();
                 
-                Minecraft.getInstance().gui.setScreen(parent);
+                Minecraft.getInstance().setScreen(parent);
                 callback.run();
             }
         ).build();
@@ -286,7 +286,7 @@ public class DimStackEntryEditScreen extends Screen {
     
     @Override
     public void onClose() {
-        Minecraft.getInstance().gui.setScreen(parent);
+        Minecraft.getInstance().setScreen(parent);
     }
     
 }

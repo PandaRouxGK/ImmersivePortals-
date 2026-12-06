@@ -55,7 +55,7 @@ public class SelectDimensionScreen extends Screen {
                     if (selected == null) {
                         return;
                     }
-                    Minecraft.getInstance().gui.setScreen(parent);
+                    Minecraft.getInstance().setScreen(parent);
                     outerCallback.accept(selected.dimension);
                 }
             )
@@ -67,7 +67,7 @@ public class SelectDimensionScreen extends Screen {
     @Override
     public void onClose() {
         // When `esc` is pressed return to the parent screen rather than setting screen to `null` which returns to the main menu.
-        this.minecraft.gui.setScreen(this.parent);
+        this.minecraft.setScreen(this.parent);
     }
     
 }

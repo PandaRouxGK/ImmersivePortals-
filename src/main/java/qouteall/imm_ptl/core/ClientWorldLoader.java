@@ -12,7 +12,6 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.extract.LevelExtractor;
 import net.minecraft.world.level.saveddata.maps.MapId;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
@@ -70,15 +69,10 @@ public class ClientWorldLoader {
         new Object2ObjectOpenHashMap<>();
     public static final Map<ResourceKey<Level>, LevelRenderer> WORLD_RENDERER_MAP =
         new Object2ObjectOpenHashMap<>();
-    // 26.x: each ClientLevel is bound to a LevelExtractor (which feeds the LevelRenderer of the same dimension)
-    public static final Map<ResourceKey<Level>, LevelExtractor> WORLD_EXTRACTOR_MAP =
-        new Object2ObjectOpenHashMap<>();
     // each dimension has its own particle engine
     public static final Map<ResourceKey<Level>, net.minecraft.client.particle.ParticleEngine> PARTICLE_ENGINE_MAP =
         new Object2ObjectOpenHashMap<>();
-    // O(1) reverse maps for MixinMinecraft.ip_setWorldRenderer (hot path on every withSwitchedWorld / crossing)
-    private static final Map<LevelRenderer, LevelExtractor> RENDERER_TO_EXTRACTOR =
-        new java.util.IdentityHashMap<>();
+    // O(1) reverse map for MixinMinecraft.ip_setWorldRenderer (hot path on every withSwitchedWorld / crossing)
     private static final Map<LevelRenderer, net.minecraft.client.particle.ParticleEngine> RENDERER_TO_PARTICLE_ENGINE =
         new java.util.IdentityHashMap<>();
     public static final Map<ResourceKey<Level>, DimensionRenderHelper> RENDER_HELPER_MAP =
@@ -223,9 +217,7 @@ public class ClientWorldLoader {
         
         CLIENT_WORLD_MAP.clear();
         WORLD_RENDERER_MAP.clear();
-        WORLD_EXTRACTOR_MAP.clear();
         PARTICLE_ENGINE_MAP.clear();
-        RENDERER_TO_EXTRACTOR.clear();
         RENDERER_TO_PARTICLE_ENGINE.clear();
         
         disposeRenderHelpers();
@@ -257,10 +249,8 @@ public class ClientWorldLoader {
         LevelRenderer worldRenderer = WORLD_RENDERER_MAP.get(dimension);
         disposeWorldRenderer(worldRenderer);
         WORLD_RENDERER_MAP.remove(dimension);
-        WORLD_EXTRACTOR_MAP.remove(dimension);
         PARTICLE_ENGINE_MAP.remove(dimension);
         if (worldRenderer != null) {
-            RENDERER_TO_EXTRACTOR.remove(worldRenderer);
             RENDERER_TO_PARTICLE_ENGINE.remove(worldRenderer);
         }
         
@@ -393,9 +383,7 @@ public class ClientWorldLoader {
             ResourceKey<Level> playerDimension = CLIENT.level.dimension();
             CLIENT_WORLD_MAP.put(playerDimension, CLIENT.level);
             WORLD_RENDERER_MAP.put(playerDimension, CLIENT.levelRenderer);
-            WORLD_EXTRACTOR_MAP.put(playerDimension, CLIENT.levelExtractor);
             PARTICLE_ENGINE_MAP.put(playerDimension, CLIENT.particleEngine);
-            RENDERER_TO_EXTRACTOR.put(CLIENT.levelRenderer, CLIENT.levelExtractor);
             RENDERER_TO_PARTICLE_ENGINE.put(CLIENT.levelRenderer, CLIENT.particleEngine);
             RENDER_HELPER_MAP.put(
                 CLIENT.level.dimension(),
@@ -424,23 +412,15 @@ public class ClientWorldLoader {
 
         ClientLevel newWorld;
         try {
-            // each dimension has its own LevelRenderer + LevelExtractor
-            // (they share the entity/block entity dispatchers, the models and the render states)
-            LevelRenderer mainRenderer = CLIENT.levelRenderer;
-            RenderTarget mainTarget = CLIENT.gameRenderer.mainRenderTarget();
+            // each dimension has its own LevelRenderer
+            // (they share the entity/block entity dispatchers, render buffers, and render states)
             LevelRenderer worldRenderer = new LevelRenderer(
-                mainRenderer.entityRenderDispatcher(),
-                mainRenderer.blockEntityRenderDispatcher(),
-                CLIENT.getModelManager(),
-                CLIENT.getTextureManager(),
-                CLIENT.getAtlasManager(),
-                CLIENT.getShaderManager(),
-                CLIENT.gameRenderer,
-                mainTarget.width,
-                mainTarget.height
-            );
-            LevelExtractor worldExtractor = new LevelExtractor(
-                CLIENT, CLIENT.gameRenderer.gameRenderState().levelRenderState, worldRenderer
+                CLIENT,
+                CLIENT.getEntityRenderDispatcher(),
+                CLIENT.getBlockEntityRenderDispatcher(),
+                CLIENT.renderBuffers(),
+                CLIENT.gameRenderer.getGameRenderState(),
+                CLIENT.gameRenderer.getFeatureRenderDispatcher()
             );
 
             ClientPacketListener mainNetHandler = CLIENT.player.connection;
@@ -485,7 +465,7 @@ public class ClientWorldLoader {
                 dimensionType,
                 chunkLoadDistance,
                 simulationDistance,// seems that client world does not use this
-                worldExtractor,
+                worldRenderer,
                 CLIENT.level.isDebug(),
                 CLIENT.level.getBiomeManager().biomeZoomSeed,
                 CLIENT.level.getSeaLevel()
@@ -497,26 +477,24 @@ public class ClientWorldLoader {
             // all worlds share the same tick rate manager
             ((IEClientWorld) newWorld).ip_setTickRateManager(CLIENT.level.tickRateManager());
 
-            // Sodium keeps its world renderer in the LevelRenderer referenced by Minecraft.levelRenderer
-            // and looks it up from there in LevelExtractor, so that field must point to the right renderer
+            // Sodium keeps its world renderer in the LevelRenderer referenced by Minecraft.levelRenderer,
+            // so that field must point to the right renderer while setting the level and reloading resources
             WORLD_RENDERER_MAP.put(dimension, worldRenderer);
-            WORLD_EXTRACTOR_MAP.put(dimension, worldExtractor);
             net.minecraft.client.particle.ParticleEngine worldParticles =
                 new net.minecraft.client.particle.ParticleEngine(
                     newWorld,
                     ((qouteall.imm_ptl.core.mixin.client.particle.IEParticleEngineAccess) CLIENT.particleEngine).ip_getResources()
                 );
             PARTICLE_ENGINE_MAP.put(dimension, worldParticles);
-            RENDERER_TO_EXTRACTOR.put(worldRenderer, worldExtractor);
             RENDERER_TO_PARTICLE_ENGINE.put(worldRenderer, worldParticles);
-            LevelExtractor finalWorldExtractor = worldExtractor;
             ClientLevel finalNewWorld = newWorld;
             withSwitchedLevelRenderer(worldRenderer, () -> {
-                finalWorldExtractor.setLevel(finalNewWorld);
-                finalWorldExtractor.onResourceManagerReload(CLIENT.getResourceManager());
+                worldRenderer.setLevel(finalNewWorld);
+                worldRenderer.onResourceManagerReload(CLIENT.getResourceManager());
             });
             // the cloud renderer of the secondary renderer is not a registered reload listener: load its texture now
-            net.minecraft.client.renderer.CloudRenderer clouds = worldRenderer.cloudRenderer();
+            net.minecraft.client.renderer.CloudRenderer clouds =
+                ((qouteall.imm_ptl.core.ducks.IELevelRendererPortal) worldRenderer).ip_getCloudRenderer();
             qouteall.imm_ptl.core.mixin.client.render.IECloudRenderer cloudAccess =
                 (qouteall.imm_ptl.core.mixin.client.render.IECloudRenderer) clouds;
             cloudAccess.ip_apply(
@@ -526,7 +504,6 @@ public class ClientWorldLoader {
 
             CLIENT_WORLD_MAP.put(dimension, newWorld);
             WORLD_RENDERER_MAP.put(dimension, worldRenderer);
-            WORLD_EXTRACTOR_MAP.put(dimension, worldExtractor);
 
             LOGGER.info("Client World Created {}", dimension.identifier());
         }
@@ -640,22 +617,6 @@ public class ClientWorldLoader {
         }
     }
 
-    /**
-     * The LevelExtractor that belongs to the given renderer (they are created in pairs, one pair per dimension)
-     */
-    public static @Nullable LevelExtractor getExtractorOfRenderer(LevelRenderer renderer) {
-        LevelExtractor fast = RENDERER_TO_EXTRACTOR.get(renderer);
-        if (fast != null) {
-            return fast;
-        }
-        for (Map.Entry<ResourceKey<Level>, LevelRenderer> entry : WORLD_RENDERER_MAP.entrySet()) {
-            if (entry.getValue() == renderer) {
-                return WORLD_EXTRACTOR_MAP.get(entry.getKey());
-            }
-        }
-        return null;
-    }
-    
     public static @Nullable net.minecraft.client.particle.ParticleEngine getParticleEngineOfRenderer(LevelRenderer renderer) {
         net.minecraft.client.particle.ParticleEngine fast = RENDERER_TO_PARTICLE_ENGINE.get(renderer);
         if (fast != null) {

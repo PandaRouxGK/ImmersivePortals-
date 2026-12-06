@@ -120,8 +120,6 @@ class PortalVrCameraTest {
         eyeState.yRot = 43.0f;
         eyeState.initialized = true;
         eyeState.isPanoramicMode = false;
-        eyeState.isFrustumCaptured = false;
-        eyeState.smartCull = true;
         eyeState.orientation.set(new Quaternionf().rotateYXZ(-0.75f, 0.25f, -0.18f));
         Matrix4f leftCullProj = new Matrix4f().frustum(-0.024f, 0.018f, -0.022f, 0.020f, 0.02f, 512.0f, true);
         Frustum eyeFrustum = new Frustum(leftEyeView, leftCullProj);
@@ -166,7 +164,6 @@ class PortalVrCameraTest {
         mutableBlockPos.set(999, 1, 999);
         eyeState.pos = new Vec3(-500.0, 40.0, 200.0);
         eyeState.blockPos = new BlockPos(-500, 40, 200);
-        eyeState.smartCull = false;
         eyeState.fogType = FogType.LAVA;
         eyeState.fogData.color.set(1.0f, 0.0f, 0.0f, 1.0f);
         eyeState.projectionMatrix.set(rightEyeProj);
@@ -184,7 +181,6 @@ class PortalVrCameraTest {
         VrCameraPolicy.copyCameraRenderState(snapshot, eyeState);
         assertEquals(new Vec3(12.25, 70.62, -33.75), eyeState.pos);
         assertEquals(new BlockPos(12, 70, -34), eyeState.blockPos);
-        assertTrue(eyeState.smartCull);
         assertEquals(FogType.ATMOSPHERIC, eyeState.fogType);
         assertEquals(180.0f, eyeState.fogData.environmentalEnd, 1e-6f);
         assertEquals(0.6f, eyeState.fogData.color.x, 1e-6f);
@@ -307,8 +303,8 @@ class PortalVrCameraTest {
                     && mi.desc.equals("(Lnet/minecraft/client/DeltaTracker;FF)V")) {
                     extractCameraOrder = insnIndex;
                 }
-                else if (mi.owner.equals("net/minecraft/client/renderer/extract/LevelExtractor")
-                    && mi.name.equals("extract")
+                else if (mi.owner.equals("net/minecraft/client/renderer/LevelRenderer")
+                    && mi.name.equals("extractLevel")
                     && mi.desc.equals("(Lnet/minecraft/client/DeltaTracker;Lnet/minecraft/client/Camera;F)V")) {
                     levelExtractOrder = insnIndex;
                 }
@@ -316,10 +312,10 @@ class PortalVrCameraTest {
             insnIndex++;
         }
         assertTrue(extractCameraOrder >= 0, "GameRenderer.extract must invoke extractCamera(DeltaTracker, float, float)");
-        assertTrue(levelExtractOrder >= 0, "GameRenderer.extract must invoke LevelExtractor.extract(...)");
+        assertTrue(levelExtractOrder >= 0, "GameRenderer.extract must invoke LevelRenderer.extractLevel(...)");
         assertTrue(
             extractCameraOrder < levelExtractOrder,
-            "GameRenderer.extract must call extractCamera before LevelExtractor.extract"
+            "GameRenderer.extract must call extractCamera before LevelRenderer.extractLevel"
         );
 
         // Verify GameRenderer.renderLevel applies bobHurt/bobView on top of CameraRenderState.projectionMatrix
