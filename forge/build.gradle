@@ -1,0 +1,154 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+    id 'net.minecraftforge.gradle'
+}
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+    archivesName = project.archives_base_name
+}
+
+evaluationDependsOn(':dimlib-forge')
+
+repositories {
+    minecraft.mavenizer(it)
+    maven fg.forgeMaven
+    maven fg.minecraftLibsMaven
+    mavenCentral()
+}
+
+dependencies {
+    implementation minecraft.dependency("net.minecraftforge:forge:${project.forge_version}") {
+        accessTransformers.from(file('src/main/resources/META-INF/accesstransformer.cfg'))
+    }
+
+    api project(':dimlib-forge')
+
+    // Compile-only against optional compat / Fabric-NeoForge GUI annotations; NEVER bundled or loaded on Forge runtime
+    compileOnly("me.shedaniel.cloth:cloth-config-neoforge:${project.cloth_config_version}")
+    compileOnly("${project.sodium_fabric_path}") {
+        exclude(group: 'net.fabricmc.fabric-api')
+    }
+    compileOnly "${project.iris_neoforge_path}"
+    compileOnly 'org.jetbrains:annotations:26.0.2'
+
+    testImplementation(platform('org.junit:junit-bom:5.10.0'))
+    testImplementation('org.junit.jupiter:junit-jupiter')
+    testRuntimeOnly('org.junit.platform:junit-platform-launcher')
+    testImplementation("me.shedaniel.cloth:cloth-config-neoforge:${project.cloth_config_version}")
+    testImplementation("${project.sodium_fabric_path}") {
+        exclude(group: 'net.fabricmc.fabric-api')
+    }
+    testImplementation "${project.iris_neoforge_path}"
+}
+
+tasks.named('compileJava', JavaCompile) {
+    source(project(':common').sourceSets.main.allJava)
+}
+
+tasks.named('processResources', ProcessResources) {
+    from(project(':common').sourceSets.main.resources)
+    def replaceProperties = [
+        version          : project.version,
+        minecraft_version: project.minecraft_version,
+        forge_version    : project.forge_version,
+        dimlib_version   : project.dimlib_version
+    ]
+    inputs.properties replaceProperties
+    filesMatching('META-INF/mods.toml') {
+        expand replaceProperties
+    }
+}
+
+tasks.named('compileTestJava', JavaCompile) {
+    source(project(':common').sourceSets.test.allJava)
+}
+
+tasks.named('processTestResources', ProcessResources) {
+    from(project(':common').sourceSets.test.resources)
+}
+
+def dimlibForgeJarTask = project(':dimlib-forge').tasks.named('jar', Jar)
+def jarJarMetadataDir = layout.buildDirectory.dir('generated/jarjar')
+
+def generateJarJarMetadata = tasks.register('generateJarJarMetadata') {
+    def dimlibVer = project(':dimlib-forge').version.toString()
+    def dimlibFileName = "dimlib-${dimlibVer}-forge.jar"
+    def outFile = jarJarMetadataDir.map { it.file('META-INF/jarjar/metadata.json') }
+    inputs.property('dimlibVersion', dimlibVer)
+    inputs.property('dimlibFileName', dimlibFileName)
+    outputs.file(outFile)
+    doLast {
+        def f = outFile.get().asFile
+        f.parentFile.mkdirs()
+        f.text = """{
+  "jars": [
+    {
+      "identifier": {
+        "group": "qouteall.dimlib",
+        "artifact": "dimlib-forge"
+      },
+      "version": {
+        "range": "[${dimlibVer},)",
+        "artifactVersion": "${dimlibVer}"
+      },
+      "path": "META-INF/jarjar/${dimlibFileName}",
+      "isObfuscated": false
+    }
+  ]
+}
+"""
+    }
+}
+
+test {
+    dependsOn generateJarJarMetadata
+    useJUnitPlatform()
+    failOnNoDiscoveredTests = false
+    systemProperty 'ip.jarjar.metadata', jarJarMetadataDir.get().file('META-INF/jarjar/metadata.json').asFile.absolutePath
+    testLogging {
+        events 'passed', 'skipped', 'failed'
+    }
+}
+
+java {
+    withSourcesJar()
+}
+
+tasks.named('sourcesJar', Jar) {
+    from(project(':common').sourceSets.main.allSource)
+}
+
+jar {
+    dependsOn dimlibForgeJarTask, generateJarJarMetadata
+    from(rootProject.file('LICENSE')) {
+        rename { "${it}_${project.base.archivesName.get()}" }
+    }
+    from(jarJarMetadataDir)
+    from(dimlibForgeJarTask.flatMap { it.archiveFile }) {
+        into 'META-INF/jarjar'
+    }
+    manifest {
+        attributes([
+            'Specification-Title'    : 'immersive_portals',
+            'Specification-Vendor'   : 'TIGXR Labs',
+            'Specification-Version'  : '1',
+            'Implementation-Title'   : 'Immersive Portals',
+            'Implementation-Version' : project.version,
+            'Implementation-Vendor'  : 'TIGXR Labs',
+            'MixinConfigs'           : 'imm_ptl_peripheral.mixins.json,imm_ptl.mixins.json,imm_ptl_compat.mixins.json,q_misc_util.mixins.json'
+        ])
+    }
+    archiveFileName = "${project.archives_base_name}-${project.mod_version}-mc${project.minecraft_version}-forge.jar"
+}
+
+publishing {
+    publications {
+        mavenJava(MavenPublication) {
+            from components.java
+        }
+    }
+}

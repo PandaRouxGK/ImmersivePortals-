@@ -1,7 +1,8 @@
 package qouteall.imm_ptl.core.platform_specific;
 
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
-import me.shedaniel.autoconfig.ConfigData;
 import me.shedaniel.autoconfig.annotation.Config;
 import me.shedaniel.autoconfig.annotation.ConfigEntry;
 import net.minecraft.util.Mth;
@@ -11,10 +12,16 @@ import qouteall.imm_ptl.core.portal.nether_portal.BlockPortalShape;
 import qouteall.imm_ptl.peripheral.platform_specific.IPFeatureControl;
 import qouteall.q_misc_util.Helper;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashSet;
 
 @Config(name = "immersive_portals")
-public class IPConfig implements ConfigData {
+public class IPConfig {
+    private static final Gson CONFIG_GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static volatile @Nullable IPConfig instance;
     // json does not allow comments...
     @ConfigEntry.Gui.Excluded
     public String check_the_wiki_for_more_information = "https://labs.tigxr.com/wiki/immersive-portals/";
@@ -147,19 +154,71 @@ public class IPConfig implements ConfigData {
     @Nullable
     public JsonObject dimStackPreset = null;
     
+    public static Path getConfigFilePath() {
+        return IPPlatform.get().getConfigDir().resolve("immersive_portals.json");
+    }
+
+    public static synchronized IPConfig loadConfig() {
+        return loadConfig(getConfigFilePath());
+    }
+
+    public static synchronized IPConfig loadConfig(Path configPath) {
+        IPConfig loaded = null;
+        if (Files.isRegularFile(configPath)) {
+            try {
+                String json = Files.readString(configPath, StandardCharsets.UTF_8);
+                loaded = CONFIG_GSON.fromJson(json, IPConfig.class);
+            }
+            catch (Exception e) {
+                Helper.err("Failed to read Immersive Portals config from " + configPath + ", using defaults: " + e);
+            }
+        }
+        if (loaded == null) {
+            loaded = new IPConfig();
+            loaded.saveToPath(configPath);
+        }
+        if (loaded.disabledWarnings == null) {
+            loaded.disabledWarnings = new HashSet<>();
+        }
+        instance = loaded;
+        return loaded;
+    }
+
     public static IPConfig getConfig() {
-        return IPGlobal.configHolder.getConfig();
+        IPConfig current = instance;
+        if (current == null) {
+            return loadConfig();
+        }
+        return current;
     }
-    
+
     public void saveConfigFile() {
-        IPGlobal.configHolder.setConfig(this);
-        IPGlobal.configHolder.save();
+        instance = this;
+        onConfigChanged();
+        saveToPath(getConfigFilePath());
     }
-    
+
+    public void saveToPath(Path configPath) {
+        try {
+            Path parent = configPath.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
+            Files.writeString(configPath, CONFIG_GSON.toJson(this), StandardCharsets.UTF_8);
+        }
+        catch (IOException e) {
+            Helper.err("Failed to save Immersive Portals config to " + configPath + ": " + e);
+        }
+    }
+
     public void onConfigChanged() {
+        if (disabledWarnings == null) {
+            disabledWarnings = new HashSet<>();
+        }
+        maxPortalLayer = Mth.clamp(maxPortalLayer, 0, 10);
         indirectLoadingRadiusCap = Mth.clamp(indirectLoadingRadiusCap, 1, 32);
         regularPortalLengthLimit = Mth.clamp(regularPortalLengthLimit, 3, 64);
-        scaleLimit = Mth.clamp(scaleLimit, 8, 128);
+        scaleLimit = Mth.clamp(scaleLimit, 4, 128);
         shaderPortalResolutionScale = Mth.clamp(shaderPortalResolutionScale, 25, 100);
         if (netherPortalMode == null) {
             netherPortalMode = IPGlobal.NetherPortalMode.adaptive;

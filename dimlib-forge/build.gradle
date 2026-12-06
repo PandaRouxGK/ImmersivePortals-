@@ -1,0 +1,64 @@
+plugins {
+    id 'java-library'
+    id 'net.minecraftforge.gradle'
+}
+
+version = project.dimlib_mod_version + '+mc' + project.minecraft_version
+group = 'qouteall.dimlib'
+
+base {
+    archivesName = 'dimlib'
+}
+
+repositories {
+    minecraft.mavenizer(it)
+    maven fg.forgeMaven
+    maven fg.minecraftLibsMaven
+    mavenCentral()
+}
+
+dependencies {
+    implementation minecraft.dependency("net.minecraftforge:forge:${project.forge_version}")
+    compileOnly 'org.jetbrains:annotations:26.0.2'
+}
+
+tasks.named('compileJava', JavaCompile) {
+    source(project(':dimlib-common').sourceSets.main.allJava)
+}
+
+tasks.named('processResources', ProcessResources) {
+    from(project(':dimlib-common').sourceSets.main.resources)
+    def replaceProperties = [
+        version          : project.version,
+        minecraft_version: project.minecraft_version,
+        forge_version    : project.forge_version
+    ]
+    inputs.properties replaceProperties
+    filesMatching('META-INF/mods.toml') {
+        expand replaceProperties
+    }
+}
+
+java {
+    withSourcesJar()
+}
+
+tasks.named('sourcesJar', Jar) {
+    from(project(':dimlib-common').sourceSets.main.allSource)
+}
+
+jar {
+    from(project(':dimlib-common').file('LICENSE'))
+    manifest {
+        attributes([
+            'Specification-Title'     : 'dimlib',
+            'Specification-Vendor'    : 'qouteall',
+            'Specification-Version'   : '1',
+            'Implementation-Title'    : 'DimLib',
+            'Implementation-Version'  : project.version,
+            'Implementation-Vendor'   : 'qouteall',
+            'MixinConfigs'            : 'dimlib.mixins.json'
+        ])
+    }
+    archiveFileName = "dimlib-${project.version}-forge.jar"
+}

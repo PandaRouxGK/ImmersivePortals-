@@ -1,12 +1,9 @@
 package qouteall.imm_ptl.core.render;
 
 import com.mojang.logging.LogUtils;
-import me.shedaniel.cloth.clothconfig.shadowed.org.yaml.snakeyaml.Yaml;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import qouteall.imm_ptl.core.IPGlobal;
-import qouteall.imm_ptl.core.McHelper;
-import qouteall.q_misc_util.Helper;
 
 import java.util.List;
 import java.util.Set;
@@ -22,8 +19,6 @@ public class ShaderCodeTransformation {
         return false;
     }
     
-    // snakeyaml does not allow passing generic type
-    // so use another wrapper type to make list generic type work
     public static class ConfigsObj {
         public List<Config> configs;
     }
@@ -45,17 +40,11 @@ public class ShaderCodeTransformation {
     private static List<Config> configs;
     
     public static void init() {
+        // Legacy pre-26.x GLSL shader text transformation is inactive under MC 26.x Blaze3D/RenderPipeline.
+        // Kept as a no-op so no SnakeYAML / Cloth Config runtime dependency is required on Forge.
+        configs = null;
         if (IPGlobal.enableClippingMechanism) {
-            Yaml yaml = new Yaml();
-            
-            String yamlStr = McHelper.readTextResource(McHelper.newResourceLocation(
-                "immersive_portals:shaders/shader_transformation.yaml"
-            ));
-            ConfigsObj configsObj = yaml.loadAs(yamlStr, ConfigsObj.class);
-            
-            configs = configsObj.configs;
-            
-            LOGGER.info("Loaded Shader Code Transformation");
+            LOGGER.info("Shader Code Transformation skipped (using native MC 26.x oblique projection)");
         }
         else {
             LOGGER.info("Shader Transformation Disabled");
