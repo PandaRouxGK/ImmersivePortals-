@@ -129,6 +129,9 @@ public class CustomPortalGenManager {
                     );
                     return;
                 }
+                
+                LOGGER.info("Loaded Reverse Custom Portal Generation {}", key.identifier());
+                load(reverse);
             }
             else {
                 McHelper.sendMessageToFirstLoggedPlayer(

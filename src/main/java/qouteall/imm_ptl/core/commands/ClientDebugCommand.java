@@ -15,6 +15,9 @@ import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.ViewArea;
+import net.minecraft.client.renderer.extract.LevelExtractor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
@@ -80,6 +83,593 @@ public class ClientDebugCommand {
     public static void register(
         CommandDispatcher<FabricClientCommandSource> dispatcher
     ) {
+        LiteralArgumentBuilder<FabricClientCommandSource> builder = ClientCommands
+            .literal("imm_ptl_client_debug")
+            .requires(commandSource -> true)
+            .then(ClientCommands
+                .literal("set_max_portal_layer")
+                .then(ClientCommands
+                    .argument(
+                        "argMaxPortalLayer", IntegerArgumentType.integer()
+                    )
+                    .executes(context -> setMaxPortalLayer(
+                        IntegerArgumentType.getInteger(context, "argMaxPortalLayer")
+                    ))
+                )
+            );
+        builder = builder.then(ClientCommands
+            .literal("list_portals")
+            .executes(context -> {
+                RemoteCallables.doListPortals();
+                return 0;
+            })
+        );
+        builder = builder.then(ClientCommands
+            .literal("is_client_chunk_loaded")
+            .then(ClientCommands
+                .argument(
+                    "chunkX", IntegerArgumentType.integer()
+                )
+                .then(ClientCommands
+                    .argument(
+                        "chunkZ", IntegerArgumentType.integer()
+                    )
+                    .executes(
+                        ClientDebugCommand::isClientChunkLoaded
+                    )
+                )
+            )
+        );
+        
+        builder = builder.then(ClientCommands
+            .literal("report_player_status")
+            .executes(context -> {
+                RemoteCallables.reportClientPlayerStatus();
+                return 0;
+            })
+        );
+        builder = builder.then(ClientCommands
+            .literal("client_remote_ticking_enable")
+            .executes(context -> {
+                IPCGlobal.isClientRemoteTickingEnabled = true;
+                return 0;
+            })
+        );
+        builder = builder.then(ClientCommands
+            .literal("client_remote_ticking_disable")
+            .executes(context -> {
+                IPCGlobal.isClientRemoteTickingEnabled = false;
+                return 0;
+            })
+        );
+        builder = builder.then(ClientCommands
+            .literal("advanced_frustum_culling_enable")
+            .executes(context -> {
+                IPCGlobal.doUseAdvancedFrustumCulling = true;
+                return 0;
+            })
+        );
+        builder = builder.then(ClientCommands
+            .literal("advanced_frustum_culling_disable")
+            .executes(context -> {
+                IPCGlobal.doUseAdvancedFrustumCulling = false;
+                return 0;
+            })
+        );
+        builder = builder.then(ClientCommands
+            .literal("report_resource_consumption")
+            .executes(context -> {
+                RemoteCallables.reportResourceConsumption();
+                return 0;
+            })
+        );
+        builder = builder.then(ClientCommands
+            .literal("get_player_colliding_portal_client")
+            .executes(context -> {
+                Portal collidingPortal =
+                    ((IEEntity) Minecraft.getInstance().player).ip_getCollidingPortal();
+                CHelper.printChat(
+                    collidingPortal != null ? collidingPortal.toString() : "null"
+                );
+                return 0;
+            })
+        );
+        builder = builder.then(ClientCommands
+            .literal("report_rendering")
+            .executes(context -> {
+                StringBuilder sb = new StringBuilder();
+                for (List<WeakReference<Portal>> rendering : RenderStates.lastPortalRenderInfos) {
+                    sb.append("----------\n");
+                    for (WeakReference<Portal> portalLikeWeakReference : rendering) {
+                        Portal p = portalLikeWeakReference.get();
+                        sb.append(p != null ? p.toString() : "null");
+                        sb.append("\n");
+                    }
+                }
+                CHelper.printChat(sb.toString());
+                return 0;
+            })
+        );
+        
+        builder.then(ClientCommands.literal("report_loaded_portals")
+            .executes(context -> {
+                for (ClientLevel world : ClientWorldLoader.getClientWorlds()) {
+                    EntityTickList entityList = ((IEClientWorld) world).ip_getEntityList();
+                    entityList.forEach(e -> {
+                        if (e instanceof Portal portal) {
+                            CHelper.printChat(portal.toString());
+                        }
+                    });
+                }
+                return 0;
+            })
+        );
+        
+        builder = builder.then(ClientCommands
+            .literal("vanilla_chunk_culling_enable")
+            .executes(context -> {
+                Minecraft.getInstance().smartCull = true;
+                return 0;
+            })
+        );
+        builder = builder.then(ClientCommands
+            .literal("vanilla_chunk_culling_disable")
+            .executes(context -> {
+                Minecraft.getInstance().smartCull = false;
+                return 0;
+            })
+        );
+        
+        builder.then(ClientCommands
+            .literal("check_client_light")
+            .executes(context -> {
+                Minecraft client = Minecraft.getInstance();
+                client.execute(() -> {
+                    client.level.getChunkSource().getLightEngine().updateSectionStatus(
+                        SectionPos.of(BlockPos.containing(client.player.position())),
+                        false
+                    );
+                });
+                return 0;
+            })
+        );
+        builder.then(ClientCommands
+            .literal("report_client_entities")
+            .executes(context -> {
+                ClientLevel world = Minecraft.getInstance().level;
+                
+                CHelper.printChat("client entity manager:");
+                
+                for (Entity entity : world.entitiesForRendering()) {
+                    CHelper.printChat(entity.toString());
+                }
+                
+                CHelper.printChat("client entity list:");
+                
+                EntityTickList entityList = ((IEClientWorld) world).ip_getEntityList();
+                
+                entityList.forEach(e -> {
+                    CHelper.printChat(e.toString());
+                });
+                
+                return 0;
+            })
+        );
+        builder.then(ClientCommands
+            .literal("check_server_light")
+            .executes(context -> {
+                MinecraftServer server = MiscHelper.getServer();
+                if (server == null) {
+                    return 0;
+                }
+                server.execute(() -> {
+                    if (server.getPlayerList().getPlayers().isEmpty()) {
+                        return;
+                    }
+                    ServerPlayer player = server.getPlayerList().getPlayers().get(0);
+                    
+                    BlockPos.betweenClosedStream(
+                        player.blockPosition().offset(-2, -2, -2),
+                        player.blockPosition().offset(2, 2, 2)
+                    ).forEach(blockPos -> {
+                        player.level().getLightEngine().checkBlock(blockPos);
+                    });
+                });
+                return 0;
+            })
+        );
+        builder.then(ClientCommands
+            .literal("update_server_light")
+            .executes(context -> {
+                MinecraftServer server = MiscHelper.getServer();
+                if (server == null) {
+                    return 0;
+                }
+                server.execute(() -> {
+                    if (server.getPlayerList().getPlayers().isEmpty()) {
+                        return;
+                    }
+                    ServerPlayer player = server.getPlayerList().getPlayers().get(0);
+                    
+                    ThreadedLevelLightEngine lightingProvider = (ThreadedLevelLightEngine) player.level().getLightEngine();
+                    lightingProvider.lightChunk(
+                        player.level().getChunk(player.blockPosition()),
+                        false
+                    );
+                });
+                return 0;
+            })
+        );
+        
+        builder.then(ClientCommands
+            .literal("report_rebuild_status")
+            .executes(context -> {
+                Minecraft.getInstance().execute(() -> {
+                    ClientWorldLoader.getClientWorlds().forEach((world) -> {
+                        ResourceKey<Level> dimension = world.dimension();
+                        LevelRenderer worldRenderer = ClientWorldLoader.getWorldRenderer(dimension);
+                        CHelper.printChat(
+                            dimension.identifier() + " " + describeLevelRendererRebuildStatus(dimension, worldRenderer)
+                        );
+                    });
+                });
+                
+                return 0;
+            })
+        );
+        
+        builder.then(ClientCommands
+            .literal("report_client_light_status")
+            .executes(context -> {
+                Minecraft.getInstance().execute(() -> {
+                    LocalPlayer player = Minecraft.getInstance().player;
+                    DataLayer lightSection = player.level().getLightEngine().getLayerListener(LightLayer.BLOCK).getDataLayerData(
+                        SectionPos.of(player.blockPosition())
+                    );
+                    if (lightSection != null) {
+                        boolean uninitialized = lightSection.isEmpty();
+                        
+                        byte[] byteArray = lightSection.getData();
+                        boolean allZero = true;
+                        for (byte b : byteArray) {
+                            if (b != 0) {
+                                allZero = false;
+                                break;
+                            }
+                        }
+                        
+                        context.getSource().sendFeedback(
+                            Component.literal(
+                                "has light section " +
+                                    (allZero ? "all zero" : "not all zero") +
+                                    (uninitialized ? " uninitialized" : " fine")
+                            )
+                        );
+                    }
+                    else {
+                        context.getSource().sendFeedback(
+                            Component.literal("does not have light section")
+                        );
+                    }
+                });
+                return 0;
+            })
+        );
+        
+        builder.then(ClientCommands
+            .literal("reload_world_renderer")
+            .executes(context -> {
+                Minecraft.getInstance().execute(() -> {
+                    ClientWorldLoader.disposeRenderHelpers();
+                    Minecraft.getInstance().levelExtractor.allChanged();
+                });
+                return 0;
+            })
+        );
+        
+        builder.then(ClientCommands
+            .literal("config")
+            .executes(context -> {
+                // works without modmenu
+                Minecraft client = Minecraft.getInstance();
+                
+                IPGlobal.CLIENT_TASK_LIST.addTask(MyTaskList.oneShotTask(() -> {
+                    client.gui.setScreen(IPConfigGUI.createClothConfigScreen(null));
+                }));
+                return 0;
+            })
+        );
+        
+        builder.then(ClientCommands
+            .literal("disable_warning")
+            .executes(context -> {
+                disableWarning();
+                context.getSource().sendFeedback(Component.translatable("imm_ptl.warning_disabled"));
+                return 0;
+            })
+        );
+        
+        builder.then(ClientCommands
+            .literal("disable_warning_for")
+            .then(ClientCommands
+                .argument("warningKey", StringArgumentType.string())
+                .executes(context -> {
+                    disableWarningFor(StringArgumentType.getString(context, "warningKey"));
+                    context.getSource().sendFeedback(Component.translatable("imm_ptl.warning_disabled"));
+                    return 0;
+                })
+            )
+        );
+        
+        builder.then(ClientCommands
+            .literal("disable_update_check")
+            .executes(context -> {
+                disableUpdateCheck();
+                context.getSource().sendFeedback(Component.translatable("imm_ptl.update_check_disabled"));
+                return 0;
+            })
+        );
+        
+        builder.then(ClientCommands
+            .literal("view_portal_data")
+            .executes(context -> {
+                Minecraft client = Minecraft.getInstance();
+                Pair<Portal, Vec3> pair = PortalCommand.getPlayerPointingPortalRaw(
+                    client.player, 0, 50, true
+                ).orElse(null);
+                if (pair != null) {
+                    Portal portal = pair.getFirst();
+                    PortalCommand.sendPortalInfo(
+                        c -> {
+                            context.getSource().sendFeedback(c);
+                            Helper.log(c.getString());
+                            // if the data is too long, the in-game message will be chopped
+                            // so also print that in log
+                        },
+                        portal
+                    );
+                }
+                else {
+                    context.getSource().sendFeedback(Component.literal("No pointing to a portal."));
+                }
+                return 0;
+            })
+        );
+        
+        // this command is used for testing server-side position validation
+        // only usable on dev env
+        if (O_O.isDevEnv()) {
+            builder.then(ClientCommands
+                .literal("tp_on_client_side")
+                .then(ClientCommands.argument("dim_id", StringArgumentType.string())
+                    .then(ClientCommands.argument("x", DoubleArgumentType.doubleArg())
+                        .then(ClientCommands.argument("y", DoubleArgumentType.doubleArg())
+                            .then(ClientCommands.argument("z", DoubleArgumentType.doubleArg())
+                                .executes(context -> {
+                                    String dimId = StringArgumentType.getString(context, "dim_id");
+                                    double x = DoubleArgumentType.getDouble(context, "x");
+                                    double y = DoubleArgumentType.getDouble(context, "y");
+                                    double z = DoubleArgumentType.getDouble(context, "z");
+                                    
+                                    ResourceKey<Level> dimKey = ResourceKey.create(
+                                        Registries.DIMENSION,
+                                        McHelper.newResourceLocation(dimId)
+                                    );
+                                    Vec3 pos = new Vec3(x, y, z);
+                                    
+                                    ClientTeleportationManager.forceTeleportPlayer(
+                                        dimKey, pos
+                                    );
+                                    
+                                    return 0;
+                                })
+                            )
+                        )
+                    )
+                )
+            );
+        }
+        
+        builder.then(ClientCommands.literal("show_mod_id_list")
+            .executes(context -> {
+                List<String> loadedModIds = O_O.getLoadedModIds();
+                String str = String.join("\n", loadedModIds);
+                context.getSource().sendFeedback(Component.literal(str));
+                return 0;
+            })
+        );
+        
+        builder.then(ClientCommands
+            .literal("force_main_thread_chunk_rebuild")
+            .then(ClientCommands
+                .argument("frameCount", IntegerArgumentType.integer(0, 10000))
+                .executes(context -> {
+                    int frameCount = IntegerArgumentType.getInteger(context, "frameCount");
+                    ForceMainThreadRebuild.forceMainThreadRebuildFor(frameCount);
+                    return 0;
+                })
+            )
+        );
+        
+        LiteralArgumentBuilder<FabricClientCommandSource> wandBuilder = ClientCommands.literal("wand");
+        registerPortalWandCommands(wandBuilder);
+        builder.then(wandBuilder);
+        
+        registerSwitchCommand(
+            builder,
+            "front_clipping",
+            cond -> IPCGlobal.useFrontClipping = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "gl_check_error",
+            cond -> IPGlobal.doCheckGlError = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "early_light_update",
+            cond -> IPCGlobal.lateClientLightUpdate = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "early_remote_upload",
+            cond -> IPCGlobal.earlyRemoteUpload = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "super_advanced_frustum_culling",
+            cond -> IPCGlobal.useSuperAdvancedFrustumCulling = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "cross_portal_entity_rendering",
+            cond -> IPGlobal.correctCrossPortalEntityRendering = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "early_cull_portal",
+            cond -> IPCGlobal.earlyFrustumCullingPortal = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "cache_gl_buffer",
+            cond -> IPGlobal.cacheGlBuffer = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "secondary_vertex_consumer",
+            cond -> IPGlobal.useSecondaryEntityVertexConsumer = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "cull_sections_behind",
+            cond -> IPGlobal.cullSectionsBehind = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "offset_occlusion_query",
+            cond -> IPGlobal.offsetOcclusionQuery = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "cloud_optimization",
+            cond -> IPGlobal.cloudOptimization = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "cross_portal_collision",
+            cond -> IPGlobal.crossPortalCollision = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "nofog",
+            cond -> IPGlobal.debugDisableFog = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "depth_clamp_for_portal_rendering",
+            cond -> IPGlobal.enableDepthClampForPortalRendering = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "shared_block_mesh_builder",
+            cond -> IPGlobal.enableSharedBlockMeshBuffers = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "entity_pos_interpolation",
+            cond -> IPGlobal.allowClientEntityPosInterpolation = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "always_override_terrain_setup",
+            cond -> IPGlobal.alwaysOverrideTerrainSetup = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "view_bob_reduce",
+            cond -> IPGlobal.viewBobbingReduce = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "iris_stencil",
+            cond -> IPCGlobal.debugEnableStencilWithIris = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "another_stencil",
+            cond -> IPCGlobal.useSeparatedStencilFormat = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "experimental_iris_portal_renderer",
+            cond -> IPCGlobal.experimentalIrisPortalRenderer = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "portal_rendering_cave_culling",
+            cond -> MyGameRenderer.enablePortalCaveCulling = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "log_client_player_colliding_portal_update",
+            cond -> IPGlobal.logClientPlayerCollidingPortalUpdate = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "entity_untrack_debug",
+            cond -> IPGlobal.entityUntrackDebug = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "entity_track_debug",
+            cond -> IPGlobal.entityTrackDebug = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "client_portal_load_debug",
+            cond -> IPGlobal.clientPortalLoadDebug = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "mesh_render",
+            cond -> IPGlobal.debugRenderPortalShapeMesh = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "teleportation_debug",
+            cond -> IPGlobal.teleportationDebugEnabled = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "debug_text_to_top",
+            cond -> IPGlobal.moveDebugTextToTop = cond
+        );
+        registerSwitchCommand(
+            builder,
+            "box_portal_special_iteration",
+            cond -> IPGlobal.boxPortalSpecialIteration = cond
+        );
+        
+        builder.then(ClientCommands
+            .literal("print_class_path")
+            .executes(context -> {
+                printClassPath();
+                return 0;
+            })
+        );
+        
+        builder.then(ClientCommands
+            .literal("test_invalid_rpc")
+            .executes(context -> {
+                McRemoteProcedureCall.tellServerToInvoke(
+                    "aaa.bbb.WrongClassRemoteCallable.method"
+                );
+                return 0;
+            })
+        );
+        
+        dispatcher.register(builder);
     }
     
     private static void registerPortalWandCommands(
@@ -104,13 +694,64 @@ public class ClientDebugCommand {
     }
     
     private static void printClassPath() {
-        System.out.println(
-            Arrays.stream(
-                ((URLClassLoader) ClassLoader.getSystemClassLoader()).getURLs()
-            ).map(
-                url -> "\"" + url.getFile().substring(1).replace("%20", " ") + "\""
-            ).collect(Collectors.joining(",\n"))
-        );
+        ClassLoader cl = ClassLoader.getSystemClassLoader();
+        if (cl instanceof URLClassLoader urlClassLoader) {
+            System.out.println(
+                Arrays.stream(urlClassLoader.getURLs())
+                    .map(url -> "\"" + url.getFile().substring(1).replace("%20", " ") + "\"")
+                    .collect(Collectors.joining(",\n"))
+            );
+        }
+        else {
+            String cp = System.getProperty("java.class.path", "");
+            System.out.println(
+                Arrays.stream(cp.split(java.util.regex.Pattern.quote(java.io.File.pathSeparator)))
+                    .map(path -> "\"" + path + "\"")
+                    .collect(Collectors.joining(",\n"))
+            );
+        }
+    }
+    
+    private static String describeLevelRendererSections(
+        ResourceKey<Level> dimension,
+        LevelRenderer worldRenderer
+    ) {
+        if (worldRenderer instanceof IEWorldRenderer ieWorldRenderer
+            && ieWorldRenderer.ip_getBuiltChunkStorage() instanceof ImmPtlViewArea immPtlViewArea
+        ) {
+            return String.valueOf(immPtlViewArea.getManagedSectionNum());
+        }
+        LevelExtractor extractor = ClientWorldLoader.WORLD_EXTRACTOR_MAP.get(dimension);
+        if (extractor != null) {
+            String stats = extractor.sectionStatistics();
+            if (stats != null) {
+                return stats;
+            }
+        }
+        ViewArea viewArea = worldRenderer != null ? worldRenderer.viewArea() : null;
+        if (viewArea instanceof ImmPtlViewArea immPtlViewArea) {
+            return String.valueOf(immPtlViewArea.getManagedSectionNum());
+        }
+        if (viewArea != null) {
+            return String.valueOf(viewArea.sectionCount());
+        }
+        return "N/A";
+    }
+    
+    private static String describeLevelRendererRebuildStatus(
+        ResourceKey<Level> dimension,
+        LevelRenderer worldRenderer
+    ) {
+        if (worldRenderer instanceof IEWorldRenderer ieWorldRenderer
+            && ieWorldRenderer.ip_getBuiltChunkStorage() instanceof ImmPtlViewArea immPtlViewArea
+        ) {
+            return immPtlViewArea.getDebugString();
+        }
+        ViewArea viewArea = worldRenderer != null ? worldRenderer.viewArea() : null;
+        if (viewArea instanceof ImmPtlViewArea immPtlViewArea) {
+            return immPtlViewArea.getDebugString();
+        }
+        return describeLevelRendererSections(dimension, worldRenderer);
     }
     
     private static void registerSwitchCommand(
@@ -202,9 +843,7 @@ public class ClientDebugCommand {
                     str.append(String.format(
                         "%s %s\n",
                         dimension.identifier(),
-                        ((ImmPtlViewArea) ((IEWorldRenderer) worldRenderer)
-                            .ip_getBuiltChunkStorage()
-                        ).getManagedSectionNum()
+                        describeLevelRendererSections(dimension, worldRenderer)
                     ));
                 }
             );

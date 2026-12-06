@@ -42,7 +42,6 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.apache.commons.lang3.Validate;
 import org.slf4j.Logger;
-import qouteall.imm_ptl.core.CHelper;
 import qouteall.imm_ptl.core.McHelper;
 import qouteall.imm_ptl.core.api.example.ExampleGuiPortalRendering;
 import qouteall.imm_ptl.core.chunk_loading.ChunkVisibility;
@@ -378,16 +377,15 @@ public class PortalDebugCommands {
             .executes(context -> {
                 ServerPlayer player = context.getSource().getPlayerOrException();
                 
-                CHelper.printChat(
-                    String.format(
-                        "On Server %s %s removal:%s added:%s age:%s",
-                        player.level().dimension().identifier(),
-                        player.blockPosition(),
-                        player.getRemovalReason(),
-                        player.level().getEntity(player.getId()) != null,
-                        player.tickCount
-                    )
+                String status = String.format(
+                    "On Server %s %s removal:%s added:%s age:%s",
+                    player.level().dimension().identifier(),
+                    player.blockPosition(),
+                    player.getRemovalReason(),
+                    player.level().getEntity(player.getId()) != null,
+                    player.tickCount
                 );
+                context.getSource().sendSuccess(() -> Component.literal(status), false);
                 
                 McRemoteProcedureCall.tellClientToInvoke(
                     player,
@@ -408,12 +406,10 @@ public class PortalDebugCommands {
                 
                 for (ServerLevel world : MiscHelper.getServer().getAllLevels()) {
                     result.append(world.dimension().identifier().toString() + "\n");
-                    for (Entity entity : world.getAllEntities()) {
-                        for (Entity e : world.getAllEntities()) {
-                            if (e instanceof Portal) {
-                                result.append(e.toString());
-                                result.append("\n");
-                            }
+                    for (Entity e : world.getAllEntities()) {
+                        if (e instanceof Portal) {
+                            result.append(e.toString());
+                            result.append("\n");
                         }
                     }
                 }

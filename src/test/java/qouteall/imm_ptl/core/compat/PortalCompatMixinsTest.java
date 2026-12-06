@@ -1,5 +1,7 @@
 package qouteall.imm_ptl.core.compat;
 
+import net.fabricmc.loader.api.Version;
+import net.fabricmc.loader.api.metadata.version.VersionPredicate;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
@@ -542,6 +544,62 @@ class PortalCompatMixinsTest {
         assertNotNull(findMethod(irisExtractorMixin, "ip_recordIrisSettingsAfterSetLevel"));
     }
 
+    @Test
+    void matchesIris1_11And1_12VersionRangeAndCommonUniformsContracts() throws Exception {
+        VersionPredicate supported = VersionPredicate.parse(IPCompatMixinPlugin.IRIS_SUPPORTED);
+        assertTrue(supported.test(Version.parse("1.11.0+mc26.2")));
+        assertTrue(supported.test(Version.parse("1.11.7+mc26.3")));
+        assertTrue(supported.test(Version.parse("1.12.0+mc26.3")));
+        assertTrue(supported.test(Version.parse("1.12.3+mc26.3")));
+        assertFalse(supported.test(Version.parse("1.10.9+mc26.1")));
+        assertFalse(supported.test(Version.parse("1.13.0+mc26.3")));
+
+        String addDynamicDesc =
+            "(Lnet/irisshaders/iris/gl/uniform/DynamicUniformHolder;Lnet/irisshaders/iris/gl/state/FogMode;)V";
+        String addNonDynamicDesc =
+            "(Lnet/irisshaders/iris/gl/uniform/UniformHolder;Lnet/irisshaders/iris/shaderpack/IdMap;"
+                + "Lnet/irisshaders/iris/shaderpack/properties/PackDirectives;"
+                + "Lnet/irisshaders/iris/uniforms/FrameUpdateNotifier;)V";
+        String addDrawDesc =
+            "(Lnet/irisshaders/iris/uniforms/buffer/DrawUniforms;)V";
+
+        ClassNode empty = new ClassNode();
+        assertFalse(IPCompatMixinPlugin.matchesIrisCommonUniforms(empty));
+        assertFalse(IPCompatMixinPlugin.isIrisFrameUniformsContract(empty));
+
+        ClassNode iris111 = new ClassNode();
+        iris111.methods.add(new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "addDynamicUniforms", addDynamicDesc, null, null));
+        iris111.methods.add(new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "addNonDynamicUniforms", addNonDynamicDesc, null, null));
+        assertTrue(IPCompatMixinPlugin.matchesIrisCommonUniforms(iris111));
+        assertFalse(IPCompatMixinPlugin.isIrisFrameUniformsContract(iris111));
+
+        ClassNode iris112 = new ClassNode();
+        iris112.methods.add(new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "addNonDynamicUniforms", addNonDynamicDesc, null, null));
+        assertFalse(IPCompatMixinPlugin.matchesIrisCommonUniforms(iris112));
+        assertFalse(IPCompatMixinPlugin.isIrisFrameUniformsContract(iris112));
+        iris112.methods.add(new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "addDrawUniforms", addDrawDesc, null, null));
+        assertTrue(IPCompatMixinPlugin.matchesIrisCommonUniforms(iris112));
+        assertTrue(IPCompatMixinPlugin.isIrisFrameUniformsContract(iris112));
+
+        ClassNode commonUniformsMixin = readClassNode(
+            "qouteall/imm_ptl/core/compat/mixin/iris/MixinIrisCommonUniforms.class"
+        );
+        MethodNode legacyHook = findMethod(commonUniformsMixin, "ip_addPortalClipping");
+        assertNotNull(legacyHook, "ip_addPortalClipping missing");
+        Map<String, Object> legacyInject = getAnnotationValues(
+            legacyHook.visibleAnnotations, "Lorg/spongepowered/asm/mixin/injection/Inject;"
+        );
+        assertEquals(List.of("addDynamicUniforms"), legacyInject.get("method"));
+        assertEquals(0, legacyInject.get("require"));
+
+        MethodNode frameHook = findMethod(commonUniformsMixin, "ip_addPortalClippingFrame");
+        assertNotNull(frameHook, "ip_addPortalClippingFrame missing");
+        Map<String, Object> frameInject = getAnnotationValues(
+            frameHook.visibleAnnotations, "Lorg/spongepowered/asm/mixin/injection/Inject;"
+        );
+        assertEquals(List.of("addNonDynamicUniforms"), frameInject.get("method"));
+        assertEquals(0, frameInject.get("require"));
+    }
     private static ClassNode readClassNode(String resourcePath) throws IOException {
         try (InputStream in = PortalCompatMixinsTest.class.getClassLoader().getResourceAsStream(resourcePath)) {
             assertNotNull(in, "Compiled class not found: " + resourcePath);

@@ -181,11 +181,11 @@ public class O_O {
     }
     
     public static String getModDownloadLink() {
-        return "https://tigxr.com";
+        return "https://modrinth.com/mod/ipc";
     }
     
     public static String getIssueLink() {
-        return "https://discord.gg/yeWGuBqxcw";
+        return "https://discord.gg/jbpVurfmjn";
     }
     
     @Nullable

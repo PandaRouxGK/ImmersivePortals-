@@ -134,7 +134,7 @@ public class DimStackScreen extends Screen {
             Component.literal("?"),
             button -> {
                 CHelper.openLinkConfirmScreen(
-                    parent, "https://tigxr.com"
+                    parent, "https://labs.tigxr.com/wiki/immersive-portals/"
                 );
             }
         ).build();

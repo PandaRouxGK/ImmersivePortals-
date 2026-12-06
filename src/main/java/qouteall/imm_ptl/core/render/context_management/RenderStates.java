@@ -87,6 +87,8 @@ public class RenderStates {
     public static void updatePreRenderInfo(
         float newPartialTick
     ) {
+        partialTick = newPartialTick;
+        syncOriginalPlayerState();
     }
 
     /**
@@ -101,6 +103,25 @@ public class RenderStates {
         portalRenderInfos = new ArrayList<>();
         portalsRenderedThisFrame = 0;
         renderedDimensions.clear();
+        syncOriginalPlayerState();
+    }
+
+    private static void syncOriginalPlayerState() {
+        if (ClientWorldLoader.getIsWorldSwitched()) {
+            return;
+        }
+        Minecraft client = Minecraft.getInstance();
+        if (client == null) {
+            return;
+        }
+        LocalPlayer player = client.player;
+        if (player == null || player.level() == null) {
+            return;
+        }
+        originalPlayerDimension = player.level().dimension();
+        originalPlayerPos = player.position();
+        originalPlayerLastTickPos = McHelper.lastTickPosOf(player);
+        originalPlayerBoundingBox = player.getBoundingBox();
     }
 
     //protect the player from mirror room lag attack

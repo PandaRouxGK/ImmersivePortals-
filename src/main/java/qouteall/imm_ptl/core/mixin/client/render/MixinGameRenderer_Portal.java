@@ -150,14 +150,14 @@ public abstract class MixinGameRenderer_Portal implements IEGameRendererPortal {
         }
     }
 
-    // the destinations of portals are rendered after window/options state extraction (so Globals UBO gets
-    // fresh screen dimensions on frame 1 / resize) and before the main level is extracted,
-    // as every extraction overwrites the shared level render state
+    // the destinations of portals are rendered immediately after extractCamera(...) (so both vanilla and
+    // VR eye passes have fresh CameraRenderState pos, viewRotationMatrix, projectionMatrix, and fog)
+    // and before the main level is extracted, as every extraction overwrites the shared level render state
     @Inject(
         method = "extract",
         at = @At(
             value = "INVOKE",
-            target = "Lnet/minecraft/client/renderer/GameRenderer;extractOptions()V",
+            target = "Lnet/minecraft/client/renderer/GameRenderer;extractCamera(Lnet/minecraft/client/DeltaTracker;FF)V",
             shift = At.Shift.AFTER
         )
     )
@@ -280,6 +280,23 @@ public abstract class MixinGameRenderer_Portal implements IEGameRendererPortal {
             state.optionsRenderState.glintStrength,
             minecraft.level == null ? 0L : minecraft.level.getGameTime(),
             deltaTracker,
+            state.optionsRenderState.menuBackgroundBlurriness,
+            cameraPos,
+            state.optionsRenderState.textureFiltering == net.minecraft.client.TextureFilteringMethod.RGSS
+        );
+    }
+
+    @Override
+    public void ip_updateGlobalSettingsScreenSize(
+        int targetWidth, int targetHeight, net.minecraft.world.phys.Vec3 cameraPos
+    ) {
+        net.minecraft.client.renderer.state.GameRenderState state = gameRenderState();
+        globalSettingsUniform.update(
+            targetWidth > 0 ? targetWidth : state.windowRenderState.width,
+            targetHeight > 0 ? targetHeight : state.windowRenderState.height,
+            state.optionsRenderState.glintStrength,
+            minecraft.level == null ? 0L : minecraft.level.getGameTime(),
+            minecraft.getDeltaTracker(),
             state.optionsRenderState.menuBackgroundBlurriness,
             cameraPos,
             state.optionsRenderState.textureFiltering == net.minecraft.client.TextureFilteringMethod.RGSS

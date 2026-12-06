@@ -4,7 +4,7 @@
   "provides": ["iportal", "imm_ptl_core", "immersive_portals_core"],
   "version": "${version}",
   "name": "Immersive Portals",
-  "description": "See through portals and travel between dimensions seamlessly. Minecraft 26.2 port by TIGXR Labs, based on the work of qouteall and the iPortal team.",
+  "description": "See through portals and travel between dimensions seamlessly. Continued Minecraft 26.2 port based on the work of qouteall and the iPortal team.",
   "authors": [
     "TIGXR Labs"
   ],
@@ -15,9 +15,9 @@
     "Kurokekkon"
   ],
   "contact": {
-    "homepage": "https://tigxr.com",
+    "homepage": "https://labs.tigxr.com/wiki/immersive-portals/",
     "sources": "https://github.com/TIGXR/ImmersivePortals-",
-    "issues": "https://discord.gg/yeWGuBqxcw"
+    "issues": "https://discord.gg/jbpVurfmjn"
   },
   "license": "Apache-2.0",
   "icon": "assets/immersive_portals/icon.png",
@@ -61,7 +61,7 @@
   "custom": {
     "modmenu": {
       "links": {
-        "modmenu.discord": "https://discord.gg/yeWGuBqxcw"
+        "modmenu.discord": "https://discord.gg/jbpVurfmjn"
       }
     },
     "fabric-renderer-indigo:force_compatibility": true,

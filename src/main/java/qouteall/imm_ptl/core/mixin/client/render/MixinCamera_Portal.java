@@ -22,7 +22,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import qouteall.imm_ptl.core.ducks.IEPortalCamera;
 import qouteall.imm_ptl.core.render.TransformationManager;
 
-@Mixin(Camera.class)
+// Priority 500 ensures HEAD injects (especially getViewRotationMatrix during portal views)
+// execute before default-priority (1000) VR camera mixins such as Vivecraft's vivecraft$vrModelView.
+@Mixin(value = Camera.class, priority = 500)
 public abstract class MixinCamera_Portal implements IEPortalCamera {
     @Shadow
     private @Nullable Level level;
@@ -60,9 +62,20 @@ public abstract class MixinCamera_Portal implements IEPortalCamera {
     @Unique
     private final java.util.ArrayDeque<qouteall.imm_ptl.core.render.portalview.CameraOverrideState> ip_overrideStack =
         new java.util.ArrayDeque<>();
+    // parallel stack holding the active portal view's full viewB rotation matrix so getViewRotationMatrix
+    // returns the portal's virtual view orientation even when a VR mod intercepts getViewRotationMatrix at HEAD
+    @Unique
+    private final java.util.ArrayDeque<Matrix4f> ip_overrideViewRotationStack =
+        new java.util.ArrayDeque<>();
 
     @Override
-    public void ip_beginPortalOverride(ClientLevel newLevel, Vec3 pos, Quaternionf newRotation, Frustum newFrustum) {
+    public void ip_beginPortalOverride(
+        ClientLevel newLevel,
+        Vec3 pos,
+        Quaternionf newRotation,
+        Frustum newFrustum,
+        @org.jetbrains.annotations.Nullable Matrix4f viewRotationMatrix
+    ) {
         qouteall.imm_ptl.core.render.portalview.CameraOverrideState saved =
             new qouteall.imm_ptl.core.render.portalview.CameraOverrideState();
         saved.level = level;
@@ -77,6 +90,11 @@ public abstract class MixinCamera_Portal implements IEPortalCamera {
         saved.frustum = cullFrustum;
         saved.probe = attributeProbe;
         ip_overrideStack.push(saved);
+
+        Matrix4f activeViewRotation = viewRotationMatrix != null
+            ? new Matrix4f(viewRotationMatrix)
+            : new Matrix4f().rotation(new Quaternionf(newRotation).conjugate());
+        ip_overrideViewRotationStack.push(activeViewRotation);
 
         EnvironmentAttributeProbe newProbe = new EnvironmentAttributeProbe();
         newProbe.tick(newLevel, pos);
@@ -99,6 +117,24 @@ public abstract class MixinCamera_Portal implements IEPortalCamera {
     @Shadow
     public abstract Matrix4f getViewRotationMatrix(Matrix4f dest);
 
+    @Shadow
+    private Matrix4f createProjectionMatrixForCulling() {
+        throw new AssertionError();
+    }
+
+    @Override
+    public Matrix4f ip_createProjectionMatrixForCulling() {
+        return this.createProjectionMatrixForCulling();
+    }
+
+    @Inject(method = "getViewRotationMatrix", at = @At("HEAD"), cancellable = true, order = 500)
+    private void ip_overrideViewRotationMatrix(Matrix4f dest, CallbackInfoReturnable<Matrix4f> cir) {
+        Matrix4f activeViewRotation = ip_overrideViewRotationStack.peek();
+        if (activeViewRotation != null) {
+            cir.setReturnValue(dest.set(activeViewRotation));
+        }
+    }
+
     @Inject(method = "createProjectionMatrixForCulling", at = @At("HEAD"), cancellable = true)
     private void ip_useIsometricCullingProjection(CallbackInfoReturnable<Matrix4f> cir) {
         if (TransformationManager.isIsometricView) {
@@ -116,6 +152,7 @@ public abstract class MixinCamera_Portal implements IEPortalCamera {
 
     @Override
     public void ip_endPortalOverride() {
+        ip_overrideViewRotationStack.poll();
         qouteall.imm_ptl.core.render.portalview.CameraOverrideState saved = ip_overrideStack.poll();
         if (saved == null) {
             return;

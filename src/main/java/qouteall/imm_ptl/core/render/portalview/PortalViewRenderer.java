@@ -37,6 +37,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.util.profiling.Profiler;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -79,7 +80,7 @@ public class PortalViewRenderer {
 
     private static final Minecraft client = Minecraft.getInstance();
 
-    public static final int MAX_VIEWS = 8;
+    public static final int MAX_VIEWS = VrCameraPolicy.DEFAULT_MAX_VIEWS;
     
     private static final boolean DUMP_VIEWS = System.getProperty("ip.dumpviews") != null;
     private static int dumpCounter = 0;
@@ -677,8 +678,164 @@ public class PortalViewRenderer {
     // ---- nested views: a portal seen through a portal ----
     // All views of a frame are rendered before the main level is extracted. The nested views of a destination are
     // rendered (recursively) before that destination itself, then the destination's frame graph draws their panes.
-    private static final int MAX_VIEW_DEPTH = 2;
-    private static final int MAX_VIEWS_PER_FRAME = 10;
+
+    /**
+     * Pure, OpenGL/Minecraft-bootstrap-free helpers for VR camera state preservation, direct
+     * {@link CameraRenderState} projection extraction, asymmetric culling frustum scaling,
+     * compositing viewport normalization, and {@code reducedPortalRendering} caps.
+     * Kept in a static nested class so JUnit 5 tests can exercise them without triggering
+     * {@link PortalViewRenderer}'s static {@link RenderPipeline} initializers.
+     */
+    public static final class VrCameraPolicy {
+        public static final int DEFAULT_MAX_VIEWS = 8;
+        public static final int DEFAULT_MAX_VIEWS_WITH_SHADERS = 2;
+        public static final int DEFAULT_MAX_VIEW_DEPTH = 2;
+        public static final int DEFAULT_MAX_VIEWS_PER_FRAME = 10;
+
+        public static final int REDUCED_MAX_VIEWS = 2;
+        public static final int REDUCED_MAX_VIEWS_WITH_SHADERS = 1;
+        public static final int REDUCED_MAX_VIEW_DEPTH = 1;
+        public static final int REDUCED_MAX_VIEWS_PER_FRAME = 2;
+
+        private VrCameraPolicy() {
+        }
+
+        public static int getEffectiveMaxViews(boolean shaderPackActive, boolean reduced) {
+            if (shaderPackActive) {
+                return reduced ? REDUCED_MAX_VIEWS_WITH_SHADERS : DEFAULT_MAX_VIEWS_WITH_SHADERS;
+            }
+            return reduced ? REDUCED_MAX_VIEWS : DEFAULT_MAX_VIEWS;
+        }
+
+        public static int getEffectiveMaxViewDepth(boolean reduced, int maxPortalLayer) {
+            if (maxPortalLayer <= 0) {
+                return 0;
+            }
+            int baseCap = reduced ? REDUCED_MAX_VIEW_DEPTH : DEFAULT_MAX_VIEW_DEPTH;
+            return java.lang.Math.min(baseCap, maxPortalLayer);
+        }
+
+        public static int getEffectiveMaxViewsPerFrame(boolean reduced) {
+            return reduced ? REDUCED_MAX_VIEWS_PER_FRAME : DEFAULT_MAX_VIEWS_PER_FRAME;
+        }
+
+        /**
+         * Deep-copies all fields of a {@link CameraRenderState} so the main eye's freshly extracted state
+         * (including VR asymmetric projection, view rotation, fog, and entity bobbing fields) can be read
+         * cleanly by every portal view and restored before main {@code LevelExtractor.extract(...)}.
+         */
+        public static void copyCameraRenderState(CameraRenderState src, CameraRenderState dst) {
+            dst.blockPos = src.blockPos == null ? net.minecraft.core.BlockPos.ZERO : src.blockPos.immutable();
+            dst.pos = src.pos;
+            dst.xRot = src.xRot;
+            dst.yRot = src.yRot;
+            dst.initialized = src.initialized;
+            dst.isPanoramicMode = src.isPanoramicMode;
+            dst.isFrustumCaptured = src.isFrustumCaptured;
+            dst.smartCull = src.smartCull;
+            dst.orientation.set(src.orientation);
+            if (src.cullFrustum != null) {
+                dst.cullFrustum.set(src.cullFrustum);
+            }
+            dst.fogType = src.fogType;
+            if (src.fogData != null) {
+                net.minecraft.client.renderer.fog.FogData fogCopy = new net.minecraft.client.renderer.fog.FogData();
+                fogCopy.environmentalStart = src.fogData.environmentalStart;
+                fogCopy.renderDistanceStart = src.fogData.renderDistanceStart;
+                fogCopy.environmentalEnd = src.fogData.environmentalEnd;
+                fogCopy.renderDistanceEnd = src.fogData.renderDistanceEnd;
+                fogCopy.skyEnd = src.fogData.skyEnd;
+                fogCopy.cloudEnd = src.fogData.cloudEnd;
+                if (src.fogData.color != null) {
+                    fogCopy.color.set(src.fogData.color);
+                }
+                dst.fogData = fogCopy;
+            }
+            else {
+                dst.fogData = null;
+            }
+            dst.hudFov = src.hudFov;
+            dst.depthFar = src.depthFar;
+            dst.projectionMatrix.set(src.projectionMatrix);
+            dst.viewRotationMatrix.set(src.viewRotationMatrix);
+            if (src.entityRenderState != null && dst.entityRenderState != null) {
+                dst.entityRenderState.hurtTime = src.entityRenderState.hurtTime;
+                dst.entityRenderState.hurtDuration = src.entityRenderState.hurtDuration;
+                dst.entityRenderState.deathTime = src.entityRenderState.deathTime;
+                dst.entityRenderState.isSleeping = src.entityRenderState.isSleeping;
+                dst.entityRenderState.isLiving = src.entityRenderState.isLiving;
+                dst.entityRenderState.isPlayer = src.entityRenderState.isPlayer;
+                dst.entityRenderState.isDeadOrDying = src.entityRenderState.isDeadOrDying;
+                dst.entityRenderState.doesMobEffectBlockSky = src.entityRenderState.doesMobEffectBlockSky;
+                dst.entityRenderState.hurtDir = src.entityRenderState.hurtDir;
+                dst.entityRenderState.backwardsInterpolatedWalkDistance =
+                    src.entityRenderState.backwardsInterpolatedWalkDistance;
+                dst.entityRenderState.bob = src.entityRenderState.bob;
+            }
+        }
+
+        /**
+         * Reads the freshly extracted main camera projection directly from {@link CameraRenderState}
+         * instead of reversing {@code (P * V) * V^-1} from {@code Camera.getViewRotationProjectionMatrix()},
+         * which can be stale across VR eye passes when a VR mod overrides projection per pass.
+         */
+        public static Matrix4f extractMainCameraProjection(CameraRenderState mainCameraState) {
+            return new Matrix4f(mainCameraState.projectionMatrix);
+        }
+
+        /**
+         * Builds the non-reversed culling projection for a portal view from the active camera's own
+         * culling projection (preserving asymmetric VR eye frustums when active).
+         * <p>
+         * Scaling {@code m32} of a perspective matrix by {@code viewScale} scales both near and far planes
+         * identically for symmetric and asymmetric frustums in both OpenGL ([-1, 1]) and Vulkan ([0, 1]).
+         * Falls back to a safe symmetric perspective matrix only if the camera projection is missing,
+         * non-finite, or singular.
+         */
+        public static Matrix4f buildPortalCullingProjection(
+            @org.jetbrains.annotations.Nullable Matrix4fc cameraCullProjection,
+            float viewScale,
+            float cameraFov,
+            float optionsFov,
+            int viewportWidth,
+            int viewportHeight,
+            boolean zZeroToOne
+        ) {
+            if (cameraCullProjection != null && PortalFrustumGuard.isInvertibleFiniteMatrix(cameraCullProjection)) {
+                Matrix4f scaled = new Matrix4f(cameraCullProjection);
+                if (viewScale != 1.0f && isPerspectiveProjection(scaled)) {
+                    scaled.m32(scaled.m32() * viewScale);
+                }
+                if (PortalFrustumGuard.isInvertibleFiniteMatrix(scaled)) {
+                    return scaled;
+                }
+            }
+            float cullFov = PortalFrustumGuard.computeSafeCullFov(cameraFov, optionsFov);
+            float aspect = viewportHeight > 0 ? (float) viewportWidth / viewportHeight : 1.0f;
+            return new Matrix4f().perspective(
+                (float) java.lang.Math.toRadians(cullFov),
+                aspect,
+                0.05f * viewScale,
+                1024.0f * viewScale,
+                zZeroToOne
+            );
+        }
+
+        private static boolean isPerspectiveProjection(Matrix4fc proj) {
+            return java.lang.Math.abs(proj.m23()) > 1e-6f && java.lang.Math.abs(proj.m33()) < 1e-6f;
+        }
+
+        /**
+         * Returns whether {@code Globals.ScreenSize} must be temporarily updated to match the compositing
+         * target (e.g. a VR eye framebuffer whose dimensions differ from {@code windowRenderState}).
+         */
+        public static boolean shouldOverrideGlobalsScreenSize(
+            int targetWidth, int targetHeight, int windowWidth, int windowHeight
+        ) {
+            return PortalFrustumGuard.isValidViewport(targetWidth, targetHeight)
+                && (targetWidth != windowWidth || targetHeight != windowHeight);
+        }
+    }
     private static int viewDepth = 0;
     private static int viewsRenderedThisFrame = 0;
     // views of destinations (not in the main view list): their targets are recycled at the end of the frame
@@ -868,14 +1025,18 @@ public class PortalViewRenderer {
             return;
         }
         RenderTarget mainTarget = gameRenderer.mainRenderTarget();
+        CameraRenderState mainCameraState = gameRenderer.gameRenderState().levelRenderState.cameraRenderState;
         if (mainTarget == null
+            || mainCameraState == null
             || !PortalFrustumGuard.isValidViewport(mainTarget.width, mainTarget.height)
             || !PortalFrustumGuard.isValidCameraFov(camera.getFov())
-            || !PortalFrustumGuard.isFiniteVec3(camera.position())) {
+            || !PortalFrustumGuard.isFiniteVec3(mainCameraState.pos)
+            || !PortalFrustumGuard.isInvertibleFiniteMatrix(mainCameraState.viewRotationMatrix)
+            || !PortalFrustumGuard.isInvertibleFiniteMatrix(mainCameraState.projectionMatrix)) {
             return;
         }
 
-        Vec3 cameraPos = camera.position();
+        Vec3 cameraPos = mainCameraState.pos;
 
         List<Portal> portals = collectPortalsToRender(camera, cameraPos, client.level, null);
         if (portals.isEmpty()) {
@@ -901,10 +1062,17 @@ public class PortalViewRenderer {
                 return;
             }
             irisViewsThisFrame = true;
-            if (portals.size() > MAX_VIEWS_WITH_SHADERS) {
-                portals = new ArrayList<>(portals.subList(0, MAX_VIEWS_WITH_SHADERS));
+            int maxShaderViews = VrCameraPolicy.getEffectiveMaxViews(true, IPGlobal.reducedPortalRendering);
+            if (portals.size() > maxShaderViews) {
+                portals = new ArrayList<>(portals.subList(0, maxShaderViews));
             }
         }
+
+        // Snapshot the freshly extracted main eye CameraRenderState (pos, viewRotationMatrix, projectionMatrix,
+        // cullFrustum, fog, entity bobbing) before portal views overwrite the shared LevelRenderState, so each
+        // portal view reads pristine eye matrices and main LevelExtractor.extract(...) receives the exact eye state.
+        CameraRenderState savedMainCameraState = new CameraRenderState();
+        VrCameraPolicy.copyCameraRenderState(mainCameraState, savedMainCameraState);
 
         isRenderingViews = true;
         try {
@@ -943,7 +1111,9 @@ public class PortalViewRenderer {
                     if (irisViewsThisFrame) {
                         restoreIrisState = iris.preserveCameraState();
                     }
-                    renderPortalView(gameRenderer, deltaTracker, camera, portal, null, null, false, views);
+                    renderPortalView(
+                        gameRenderer, deltaTracker, camera, savedMainCameraState, portal, null, null, false, views
+                    );
                     if (irisViewsThisFrame && !hasCachedIrisPipeline) {
                         compiledNewIrisPipelineThisFrame = true;
                     }
@@ -978,6 +1148,27 @@ public class PortalViewRenderer {
             // the main view must draw the main list, whatever happened while rendering the destinations
             drawListStack.clear();
             viewDepth = 0;
+            // Restore the freshly extracted main eye CameraRenderState (and main FogRenderer state for Sodium)
+            // before GameRenderer.extract continues into main LevelExtractor.extract(...).
+            VrCameraPolicy.copyCameraRenderState(
+                savedMainCameraState,
+                gameRenderer.gameRenderState().levelRenderState.cameraRenderState
+            );
+            if (viewsRenderedThisFrame > 0 && client.level != null) {
+                try {
+                    float worldPartialTicks = deltaTracker.getGameTimeDeltaPartialTick(false);
+                    ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_getFogRenderer().setupFog(
+                        camera,
+                        client.options.getEffectiveRenderDistance(),
+                        deltaTracker,
+                        gameRenderer.bossOverlayWorldDarkening(worldPartialTicks),
+                        client.level
+                    );
+                }
+                catch (Throwable e) {
+                    LOGGER.error("Failed to restore main fog state after portal views", e);
+                }
+            }
         }
     }
 
@@ -1044,14 +1235,16 @@ public class PortalViewRenderer {
 
         result.sort(Comparator.comparingDouble(p -> p.getDistanceToNearestPointInPortal(cameraPos)));
 
-        if (result.size() > MAX_VIEWS) {
-            return new ArrayList<>(result.subList(0, MAX_VIEWS));
+        int maxViews = VrCameraPolicy.getEffectiveMaxViews(false, IPGlobal.reducedPortalRendering);
+        if (result.size() > maxViews) {
+            return new ArrayList<>(result.subList(0, maxViews));
         }
         return result;
     }
 
     private static void renderPortalView(
-        GameRenderer gameRenderer, DeltaTracker deltaTracker, Camera camera, Portal portal,
+        GameRenderer gameRenderer, DeltaTracker deltaTracker, Camera camera, CameraRenderState mainCameraState,
+        Portal portal,
         @org.jetbrains.annotations.Nullable Matrix4f parentViewMatrix,
         @org.jetbrains.annotations.Nullable Matrix4f parentProjection, boolean parentFlipped, List<PortalView> out
     ) {
@@ -1059,7 +1252,8 @@ public class PortalViewRenderer {
         viewsRenderedThisFrame++;
         try {
             renderPortalViewInner(
-                gameRenderer, deltaTracker, camera, portal, parentViewMatrix, parentProjection, parentFlipped, out
+                gameRenderer, deltaTracker, camera, mainCameraState, portal,
+                parentViewMatrix, parentProjection, parentFlipped, out
             );
         }
         finally {
@@ -1068,7 +1262,8 @@ public class PortalViewRenderer {
     }
 
     private static void renderPortalViewInner(
-        GameRenderer gameRenderer, DeltaTracker deltaTracker, Camera camera, Portal portal,
+        GameRenderer gameRenderer, DeltaTracker deltaTracker, Camera camera, CameraRenderState mainCameraState,
+        Portal portal,
         @org.jetbrains.annotations.Nullable Matrix4f parentViewMatrix,
         @org.jetbrains.annotations.Nullable Matrix4f parentProjection, boolean parentFlipped, List<PortalView> out
     ) {
@@ -1111,14 +1306,15 @@ public class PortalViewRenderer {
 
         boolean targetCommitted = false;
         try {
-            Vec3 cameraPos = camera.position();
+            Vec3 cameraPos = parentViewMatrix != null ? camera.position() : mainCameraState.pos;
 
             // view matrix of the virtual camera: V_B = V_A * M
-            // For nested views, continue from the parent's full view matrix (preserving mirror reflection and scaling
+            // Top-level views read the freshly extracted main eye viewRotationMatrix directly from CameraRenderState;
+            // nested views continue from the parent's full view matrix (preserving mirror reflection and scaling
             // which Camera.rotation cannot represent).
             Matrix4f viewA = parentViewMatrix != null
                 ? new Matrix4f(parentViewMatrix)
-                : camera.getViewRotationMatrix(new Matrix4f());
+                : new Matrix4f(mainCameraState.viewRotationMatrix);
             if (!PortalFrustumGuard.isInvertibleFiniteMatrix(viewA)) {
                 return;
             }
@@ -1133,7 +1329,8 @@ public class PortalViewRenderer {
                 return;
             }
 
-            // the projection of the main camera
+            // the projection of the main camera (read directly from the freshly extracted CameraRenderState,
+            // which holds the undistorted projection before GameRenderer.renderLevel applies screen effects)
             Matrix4f projection;
             Matrix4f screenEffects = null;
             if (parentProjection != null) {
@@ -1141,17 +1338,14 @@ public class PortalViewRenderer {
                 projection = new Matrix4f(parentProjection);
             }
             else {
-                projection = camera.getViewRotationProjectionMatrix(new Matrix4f());
-                Matrix4f viewRotInverse = viewA.invert(new Matrix4f());
-                projection.mul(viewRotInverse); // projection = (P * V) * V^-1
+                projection = VrCameraPolicy.extractMainCameraProjection(mainCameraState);
                 if (!PortalFrustumGuard.isFiniteMatrix(projection)) {
                     return;
                 }
 
                 // The main view multiplies hurt tilt, view bobbing and the portal/nausea spin into its projection. The pane is
                 // drawn in the main view, so the destination needs the same, or its content swims against the frame while walking.
-                CameraRenderState mainCameraState = gameRenderer.gameRenderState().levelRenderState.cameraRenderState;
-                camera.extractRenderState(mainCameraState, camera.getCameraEntityPartialTicks(deltaTracker));
+                // (In VR, Vivecraft cancels bobHurt/bobView on GameRenderer automatically.)
                 if (irisView) {
                     // With shaders on, Iris moves bobbing/spin from the projection into the model-view
                     // (MixinModelViewBobbing: modelView.mulLocal(bobStack)) so the pack sees a plain projection. Do the
@@ -1221,8 +1415,8 @@ public class PortalViewRenderer {
             Matrix4f normalProjection = new Matrix4f(projection);
             Vector4f viewShaderClip = shaderClip;
 
-            // culling frustum (non-reversed projection; scale near/far with viewB so scaling portals keep full range,
-            // and use at least the configured options FOV just like vanilla Camera.createProjectionMatrixForCulling)
+            // culling frustum (non-reversed projection; use the active camera's culling projection so asymmetric
+            // VR frustums are respected, and scale near/far with viewB so scaling portals keep full range)
             float viewScale = java.lang.Math.clamp(
                 (float) java.lang.Math.cbrt(java.lang.Math.abs(viewB.determinant())), 1e-3f, 1e3f
             );
@@ -1231,13 +1425,15 @@ public class PortalViewRenderer {
                 cullProjection = qouteall.imm_ptl.core.render.TransformationManager.getIsometricCullingProjection();
             }
             else {
-                float cullFov = PortalFrustumGuard.computeSafeCullFov(
-                    camera.getFov(), client.options.fov().get().floatValue()
-                );
-                cullProjection = new Matrix4f().perspective(
-                    (float) java.lang.Math.toRadians(cullFov),
-                    (float) mainTarget.width / mainTarget.height,
-                    0.05f * viewScale, 1024.0f * viewScale, zZeroToOne
+                Matrix4f cameraCullProjection = ((IEPortalCamera) camera).ip_createProjectionMatrixForCulling();
+                cullProjection = VrCameraPolicy.buildPortalCullingProjection(
+                    cameraCullProjection,
+                    viewScale,
+                    camera.getFov(),
+                    client.options.fov().get().floatValue(),
+                    mainTarget.width,
+                    mainTarget.height,
+                    zZeroToOne
                 );
             }
             if (!PortalFrustumGuard.isValidPortalRenderMatrices(
@@ -1256,10 +1452,10 @@ public class PortalViewRenderer {
 
                 ClientWorldLoader.withSwitchedWorld(destWorld, () -> {
                     IEPortalCamera portalCamera = (IEPortalCamera) camera;
-                    portalCamera.ip_beginPortalOverride(destWorld, newCameraPos, rotationB, frustum);
+                    portalCamera.ip_beginPortalOverride(destWorld, newCameraPos, rotationB, frustum, viewB);
                     try {
                         renderLevelInto(
-                            gameRenderer, deltaTracker, camera, destWorld, destExtractor, destRenderer,
+                            gameRenderer, deltaTracker, camera, mainCameraState, destWorld, destExtractor, destRenderer,
                             target, viewB, renderView, obliqueProjection, frustum, newCameraPos,
                             portal, baseProjection, mirrored, normalProjection, irisView, viewShaderClip
                         );
@@ -1320,7 +1516,8 @@ public class PortalViewRenderer {
     }
 
     private static void renderLevelInto(
-        GameRenderer gameRenderer, DeltaTracker deltaTracker, Camera camera, ClientLevel destWorld,
+        GameRenderer gameRenderer, DeltaTracker deltaTracker, Camera camera, CameraRenderState mainCameraState,
+        ClientLevel destWorld,
         LevelExtractor destExtractor, LevelRenderer destRenderer, TextureTarget target,
         Matrix4f unrolledViewMatrix, Matrix4f viewMatrix, Matrix4f projectionMatrix, Frustum frustum, Vec3 cameraPos,
         Portal parentPortal, Matrix4f baseProjection, boolean flipped, Matrix4f normalProjection,
@@ -1330,17 +1527,19 @@ public class PortalViewRenderer {
         // through this destination's own portals is rendered before this destination is extracted.
         // No nested views through Iris camera pipelines (bounded: one pipeline per top-level view).
         List<PortalView> nested = java.util.Collections.emptyList();
-        if (!irisView && viewDepth < MAX_VIEW_DEPTH && viewsRenderedThisFrame < MAX_VIEWS_PER_FRAME) {
+        int maxViewDepth = VrCameraPolicy.getEffectiveMaxViewDepth(IPGlobal.reducedPortalRendering, IPGlobal.maxPortalLayer);
+        int maxViewsPerFrame = VrCameraPolicy.getEffectiveMaxViewsPerFrame(IPGlobal.reducedPortalRendering);
+        if (!irisView && viewDepth < maxViewDepth && viewsRenderedThisFrame < maxViewsPerFrame) {
             List<Portal> nestedPortals = collectPortalsToRender(camera, cameraPos, destWorld, parentPortal);
             if (!nestedPortals.isEmpty()) {
                 nested = new ArrayList<>();
                 for (Portal nestedPortal : nestedPortals) {
-                    if (viewsRenderedThisFrame >= MAX_VIEWS_PER_FRAME) {
+                    if (viewsRenderedThisFrame >= maxViewsPerFrame) {
                         break;
                     }
                     try {
                         renderPortalView(
-                            gameRenderer, deltaTracker, camera, nestedPortal,
+                            gameRenderer, deltaTracker, camera, mainCameraState, nestedPortal,
                             unrolledViewMatrix, baseProjection, flipped, nested
                         );
                     }
@@ -1518,7 +1717,8 @@ public class PortalViewRenderer {
      */
     public static void drawViews(RenderTarget mainTarget, Matrix4f viewRotation, Vec3 cameraPos) {
         // nested destination: the panes of its own portals; main view: all views of the frame
-        List<PortalView> list = drawListStack.isEmpty() ? views : drawListStack.peek();
+        boolean mainTargetPass = drawListStack.isEmpty();
+        List<PortalView> list = mainTargetPass ? views : drawListStack.peek();
         if (list.isEmpty()) {
             return;
         }
@@ -1530,44 +1730,73 @@ public class PortalViewRenderer {
             );
         }
 
+        // portal_view.fsh computes uv = gl_FragCoord.xy / max(ScreenSize, vec2(1.0)).
+        // If Globals.ScreenSize still holds desktop windowRenderState dimensions while compositing into a
+        // differently sized target (such as a VR eye framebuffer), update ScreenSize to mainTarget's exact
+        // dimensions for the duration of compositing and restore it cleanly in finally.
+        int savedWindowWidth = 0;
+        int savedWindowHeight = 0;
+        boolean overrideScreenSize = false;
+        if (mainTargetPass && mainTarget != null && client.gameRenderer != null) {
+            net.minecraft.client.renderer.state.WindowRenderState windowState =
+                client.gameRenderer.gameRenderState().windowRenderState;
+            if (windowState != null && VrCameraPolicy.shouldOverrideGlobalsScreenSize(
+                mainTarget.width, mainTarget.height, windowState.width, windowState.height
+            )) {
+                savedWindowWidth = windowState.width;
+                savedWindowHeight = windowState.height;
+                overrideScreenSize = true;
+                ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) client.gameRenderer)
+                    .ip_updateGlobalSettingsScreenSize(mainTarget.width, mainTarget.height, cameraPos);
+            }
+        }
+
         float deltaSeconds = frameDeltaSeconds;
         long nowNanos = placeholderLastNanos == 0 ? System.nanoTime() : placeholderLastNanos;
 
-        for (PortalView view : list) {
-            if (view.target == null) {
-                if (view.placeholderOnly) {
-                    updatePlaceholder(view, deltaSeconds, true);
+        try {
+            for (PortalView view : list) {
+                if (view.target == null) {
+                    if (view.placeholderOnly) {
+                        updatePlaceholder(view, deltaSeconds, true);
+                    }
+                    drawShaderFallback(view, mainTarget, viewRotation, cameraPos);
+                    continue;
                 }
-                drawShaderFallback(view, mainTarget, viewRotation, cameraPos);
-                continue;
-            }
-            drawView(view, mainTarget, viewRotation, cameraPos);
-            drawOverlay(view, mainTarget, viewRotation, cameraPos);
-            boolean netherPlaceholder = usesLoadingPlaceholder(view.portal);
-            boolean endPlaceholder = view.portal instanceof qouteall.imm_ptl.core.portal.EndPortalEntity;
-            if (!netherPlaceholder && !endPlaceholder) {
-                continue;
-            }
-            float fade = updatePlaceholder(view, deltaSeconds, false);
-            if (fade < 1) {
-                if (endPlaceholder) {
-                    if (!endPlaceholderBroken) {
-                        try {
-                            drawEndPlaceholder(view, mainTarget, viewRotation, cameraPos, 1 - fade);
-                        }
-                        catch (Throwable e) {
-                            // a purely cosmetic effect must never crash the game
-                            endPlaceholderBroken = true;
-                            LOGGER.error("End portal placeholder failed, disabled", e);
+                drawView(view, mainTarget, viewRotation, cameraPos);
+                drawOverlay(view, mainTarget, viewRotation, cameraPos);
+                boolean netherPlaceholder = usesLoadingPlaceholder(view.portal);
+                boolean endPlaceholder = view.portal instanceof qouteall.imm_ptl.core.portal.EndPortalEntity;
+                if (!netherPlaceholder && !endPlaceholder) {
+                    continue;
+                }
+                float fade = updatePlaceholder(view, deltaSeconds, false);
+                if (fade < 1) {
+                    if (endPlaceholder) {
+                        if (!endPlaceholderBroken) {
+                            try {
+                                drawEndPlaceholder(view, mainTarget, viewRotation, cameraPos, 1 - fade);
+                            }
+                            catch (Throwable e) {
+                                // a purely cosmetic effect must never crash the game
+                                endPlaceholderBroken = true;
+                                LOGGER.error("End portal placeholder failed, disabled", e);
+                            }
                         }
                     }
-                }
-                else {
-                    drawPlaceholder(view, mainTarget, viewRotation, cameraPos, 1 - fade);
+                    else {
+                        drawPlaceholder(view, mainTarget, viewRotation, cameraPos, 1 - fade);
+                    }
                 }
             }
+            placeholderStates.values().removeIf(state -> nowNanos - state.lastSeenNanos > PLACEHOLDER_STATE_EXPIRY_NANOS);
         }
-        placeholderStates.values().removeIf(state -> nowNanos - state.lastSeenNanos > PLACEHOLDER_STATE_EXPIRY_NANOS);
+        finally {
+            if (overrideScreenSize && PortalFrustumGuard.isValidViewport(savedWindowWidth, savedWindowHeight)) {
+                ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) client.gameRenderer)
+                    .ip_updateGlobalSettingsScreenSize(savedWindowWidth, savedWindowHeight, cameraPos);
+            }
+        }
     }
 
     private static void drawPlaceholder(

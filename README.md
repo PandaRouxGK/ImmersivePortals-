@@ -10,7 +10,7 @@ See through portals, walk across dimensions with zero loading screens, and build
 
 - **Download on Modrinth:** https://modrinth.com/mod/ipc
 - **Discord (Support, Releases & Bug Reports):** https://discord.gg/jbpVurfmjn
-- **Wiki:** Coming soon (meanwhile, see the [original Immersive Portals Wiki](https://qouteall.fun/immptl/wiki/))
+- **Wiki:** https://labs.tigxr.com/wiki/immersive-portals/
 - **Patreon:** https://www.patreon.com/c/TIGXRLabs
 
 > Additional Minecraft versions and mod loaders will be supported if there is enough demand.

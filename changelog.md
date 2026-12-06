@@ -1,3 +1,9 @@
+26.2.0-beta.2
+
+- Fixed cross-portal sounds: restored player physical-world tracking in `RenderStates` / `CrossPortalSound`, replaced broken volume subtraction & double attenuation with combined-path range culling (`dEnter + dExit < soundRadius`), added one-way portal fallback lookup, and hooked `playLocalSound(Entity, ...)` and `playSeededSound(Entity, Entity, ...)` in `MixinClientLevel_Sound`.
+- Fixed VR (Vivecraft) portal orientation, stereo frame-snap, and eye-buffer UV scaling (zero hard Vivecraft dependency): moved portal view extraction immediately after `GameRenderer.extractCamera` with full `CameraRenderState` snapshot/restore, extracted main view & projection directly from `CameraRenderState`, added priority-500 `Camera.getViewRotationMatrix` override in `MixinCamera_Portal`, preserved asymmetric VR culling frustums, and synced `Globals.ScreenSize` to `mainTarget` dimensions during pane compositing.
+- Fixed commands, attributes, datapacks, links, and config UI: fixed `/portal tp <entities> <dim> <dest>` ignoring `<dim>`, dedicated-server crash in `/portal debug report_player_status`, O(N²) spam in `/portal debug list_portals`, `reversible: true` registration in `CustomPortalGenManager`, `ClientDebugCommand` registration and `reportResourceConsumption` cast crash, `CommandStickItem` pre-1.21.2 attribute IDs (`minecraft:scale`, `minecraft:block_interaction_range`), wired `reducedPortalRendering` caps into `PortalViewRenderer`, hid dead `lagAttackProof`/`renderYourselfInPortal` GUI entries, and aligned Wiki (`https://labs.tigxr.com/wiki/immersive-portals/`) & Discord (`https://discord.gg/jbpVurfmjn`) links.
+
 26.2.0-beta.1
 
 - Restored Isometric View for Minecraft 26.2's Blaze3D Reverse-Z projection.
