@@ -79,7 +79,7 @@ public final class SableSubLevelTransit {
     /**
      * How far from the exact arrival pose the clearance search may look for a free spot.
      */
-    private static final double MAX_ARRIVAL_SHIFT = 16.0;
+    private static final double MAX_ARRIVAL_SHIFT = 4.0;
     
     /**
      * Step of the clearance search, in blocks.
@@ -386,11 +386,18 @@ public final class SableSubLevelTransit {
         
         java.util.Collection<ServerSubLevel> chain = SubLevelHelper.getLoadingDependencyChain(ship);
         
-        // jointed ships cannot be split: only transfer independent sub-levels for now
-        if (chain.size() > 1) {
+        // jointed ships cannot be split: only transfer independent sub-levels for now. The loading
+        // chain also lists unrelated sub-levels of the same level, so only a member that actually
+        // touches the hull makes this ship jointed.
+        AABB ownHull = toAabb(ship.boundingBox()).inflate(0.05);
+        if (chain.stream().anyMatch(member -> !member.getUniqueId().equals(ship.getUniqueId())
+            && toAabb(member.boundingBox()).intersects(ownHull))) {
             LOGGER.info(
-                TAG + "Not transferring sub-level {} through portal {}: it is linked to other sub-levels",
-                ship.getUniqueId(), portal.getUUID()
+                TAG + "Not transferring sub-level {} through portal {}: it is linked to other sub-levels {}",
+                ship.getUniqueId(), portal.getUUID(),
+                chain.stream().map(member -> member.getUniqueId()
+                    + "@" + member.getLevel().dimension().identifier()
+                    + toAabb(member.boundingBox())).toList()
             );
             return false;
         }
@@ -640,11 +647,34 @@ public final class SableSubLevelTransit {
         AABB mappedHull,
         Vec3 travel
     ) {
+        // a clear spot over a hole drops the ship into the cave (or the lava) below, so a spot
+        // with ground underneath wins over a merely empty one
+        for (boolean requireGround : new boolean[]{true, false}) {
+            Vec3 found = searchArrivalShift(
+                level, container, moving, mappedHull, travel, requireGround
+            );
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+    
+    private static Vec3 searchArrivalShift(
+        ServerLevel level,
+        ServerSubLevelContainer container,
+        ServerSubLevel moving,
+        AABB mappedHull,
+        Vec3 travel,
+        boolean requireGround
+    ) {
         for (double distance = 0.0; distance <= MAX_ARRIVAL_SHIFT; distance += ARRIVAL_SHIFT_STEP) {
             Vec3 forward = travel.scale(distance);
             for (double lift : ARRIVAL_LIFTS) {
                 Vec3 shift = forward.add(0.0, lift, 0.0);
-                if (isAreaClear(level, container, moving, mappedHull.move(shift))) {
+                AABB moved = mappedHull.move(shift);
+                if (isAreaClear(level, container, moving, moved)
+                    && (!requireGround || hasGroundBelow(level, moved))) {
                     return shift;
                 }
             }
@@ -653,13 +683,38 @@ public final class SableSubLevelTransit {
                 Vec3 backward = travel.scale(-distance);
                 for (double lift : ARRIVAL_LIFTS) {
                     Vec3 shift = backward.add(0.0, lift, 0.0);
-                    if (isAreaClear(level, container, moving, mappedHull.move(shift))) {
+                    AABB moved = mappedHull.move(shift);
+                    if (isAreaClear(level, container, moving, moved)
+                        && (!requireGround || hasGroundBelow(level, moved))) {
                         return shift;
                     }
                 }
             }
         }
         return null;
+    }
+    
+    /**
+     * @return whether there is something solid to rest on under the hull, sampled on a grid of the
+     * hull's footprint within a few blocks below it.
+     */
+    private static boolean hasGroundBelow(ServerLevel level, AABB hull) {
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        int from = (int) Math.floor(hull.minY) - 1;
+        int to = (int) Math.floor(hull.minY) - 4;
+        for (double fx = 0.1; fx <= 0.91; fx += 0.4) {
+            for (double fz = 0.1; fz <= 0.91; fz += 0.4) {
+                double x = hull.minX + (hull.maxX - hull.minX) * fx;
+                double z = hull.minZ + (hull.maxZ - hull.minZ) * fz;
+                for (int y = from; y >= to; y--) {
+                    pos.set((int) Math.floor(x), y, (int) Math.floor(z));
+                    if (!level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
     
     private static boolean isAreaClear(
