@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "qouteall.imm_ptl.core.compat.mixin.fabric_api",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "MixinLevelExtractionEvents"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

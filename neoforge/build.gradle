@@ -1,0 +1,108 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+    id 'net.neoforged.moddev'
+}
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+    archivesName = project.archives_base_name
+}
+
+evaluationDependsOn(':dimlib-neoforge')
+
+neoForge {
+    version = project.neoforge_version
+    accessTransformers.from(file('src/main/resources/META-INF/accesstransformer.cfg'))
+    addModdingDependenciesTo(sourceSets.test)
+
+    mods {
+        immersive_portals {
+            sourceSet(sourceSets.main)
+        }
+        dimlib {
+            sourceSet(project(':dimlib-neoforge').sourceSets.main)
+        }
+    }
+}
+
+dependencies {
+    api project(':dimlib-neoforge')
+    jarJar project(':dimlib-neoforge')
+
+    api("me.shedaniel.cloth:cloth-config-neoforge:${project.cloth_config_version}")
+    jarJar("me.shedaniel.cloth:cloth-config-neoforge:${project.cloth_config_version}")
+
+    compileOnly("${project.sodium_fabric_path}") {
+        exclude(group: 'net.fabricmc.fabric-api')
+    }
+    compileOnly "${project.iris_neoforge_path}"
+    compileOnly 'org.jetbrains:annotations:26.0.2'
+
+    testImplementation(platform('org.junit:junit-bom:5.10.0'))
+    testImplementation('org.junit.jupiter:junit-jupiter')
+    testRuntimeOnly('org.junit.platform:junit-platform-launcher')
+    testImplementation("${project.sodium_fabric_path}") {
+        exclude(group: 'net.fabricmc.fabric-api')
+    }
+    testImplementation "${project.iris_neoforge_path}"
+}
+
+tasks.named('compileJava', JavaCompile) {
+    source(project(':common').sourceSets.main.allJava)
+}
+
+tasks.named('processResources', ProcessResources) {
+    from(project(':common').sourceSets.main.resources)
+    def replaceProperties = [
+        version          : project.version,
+        minecraft_version: project.minecraft_version,
+        neoforge_version : project.neoforge_version,
+        dimlib_version   : project.dimlib_version
+    ]
+    inputs.properties replaceProperties
+    filesMatching('META-INF/neoforge.mods.toml') {
+        expand replaceProperties
+    }
+}
+
+tasks.named('compileTestJava', JavaCompile) {
+    source(project(':common').sourceSets.test.allJava)
+}
+
+tasks.named('processTestResources', ProcessResources) {
+    from(project(':common').sourceSets.test.resources)
+}
+
+test {
+    useJUnitPlatform()
+    failOnNoDiscoveredTests = false
+    testLogging {
+        events 'passed', 'skipped', 'failed'
+    }
+}
+
+java {
+    withSourcesJar()
+}
+
+tasks.named('sourcesJar', Jar) {
+    from(project(':common').sourceSets.main.allSource)
+}
+
+jar {
+    from(rootProject.file('LICENSE')) {
+        rename { "${it}_${project.base.archivesName.get()}" }
+    }
+    archiveFileName = "${project.archives_base_name}-${project.mod_version}-mc${project.minecraft_version}-neoforge.jar"
+}
+
+publishing {
+    publications {
+        mavenJava(MavenPublication) {
+            from components.java
+        }
+    }
+}
