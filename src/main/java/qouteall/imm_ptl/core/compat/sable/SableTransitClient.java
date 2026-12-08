@@ -28,6 +28,8 @@ public final class SableTransitClient {
         initialized = true;
         
         ClientTickEvents.END_CLIENT_TICK.register(SableTransitClient::tick);
+
+        SablePortalStraddleRenderer.init();
     }
     
     private static void tick(Minecraft minecraft) {
