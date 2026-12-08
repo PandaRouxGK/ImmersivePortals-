@@ -1,5 +1,6 @@
 package qouteall.imm_ptl.core.mixin.common.chunk_sync;
 
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ServerLevel;
@@ -14,6 +15,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import qouteall.imm_ptl.core.chunk_loading.ImmPtlChunkTracking;
+import qouteall.imm_ptl.core.compat.sable.SableChunkBroadcastCompat;
 import qouteall.imm_ptl.core.ducks.IEChunkHolder;
 import qouteall.imm_ptl.core.network.PacketRedirection;
 
@@ -45,6 +47,10 @@ public class MixinChunkHolder implements IEChunkHolder {
      * Does not mixin {@link net.minecraft.server.level.ChunkMap#getPlayers(ChunkPos, boolean)}
      * because the current chunk map tracking implementation should coexist with vanilla tracking
      * and avoid deeply interfering with vanilla chunk tracking.
+     * <p>
+     * Sable plot chunks are excluded from this tracking: their block/light/block-entity updates must go to the
+     * players tracking the sub-level that owns them, which is what Sable's own {@code ChunkMap.getPlayers} does.
+     * Redirecting it unconditionally would drop every update of a sub-level.
      */
     @Redirect(
         method = "broadcastChanges",
@@ -54,8 +60,19 @@ public class MixinChunkHolder implements IEChunkHolder {
         )
     )
     private List<ServerPlayer> redirectGetPlayers(ChunkHolder.PlayerProvider playerProvider, ChunkPos chunkPos, boolean boundaryOnly) {
+        final Level level = (Level) levelHeightAccessor;
+        
+        if (FabricLoader.getInstance().isModLoaded("sable")) {
+            final List<ServerPlayer> plotPlayers = SableChunkBroadcastCompat.getPlotTrackingPlayers(
+                (ServerLevel) level, chunkPos
+            );
+            if (plotPlayers != null) {
+                return plotPlayers;
+            }
+        }
+        
         return ImmPtlChunkTracking.getPlayersViewingChunk(
-            ((Level) levelHeightAccessor).dimension(),
+            level.dimension(),
             chunkPos.x(), chunkPos.z(),
             boundaryOnly
         );
