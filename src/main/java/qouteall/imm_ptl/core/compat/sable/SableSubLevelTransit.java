@@ -50,11 +50,16 @@ import java.util.UUID;
 /**
  * Moves Sable sub-levels between dimensions when they cross an Immersive Portals portal.
  *
- * <p>The crossing is a hand-off: the ship stays whole in its own dimension until its centre passes
- * the portal plane, then it is serialized, re-allocated in the destination level and given the pose
- * and speed it would have had if it had kept moving through the portal. Entities standing on it,
- * and the players tracking it, are moved with it. The ship is never split between two dimensions,
- * so the halves of a ship are never simulated (or collided) in two levels at once.
+ * <p>The crossing is a hand-off: the ship stays whole in its own dimension until its whole hull has
+ * gone through the portal, then it is serialized, re-allocated in the destination level and given
+ * the pose and speed it would have had if it had kept moving through the portal. Entities standing
+ * on it are moved with it. The ship is never split between two dimensions, so the halves of a ship
+ * are never simulated (or collided) in two levels at once.
+ *
+ * <p>A ship is only handed over once it has actually gone through: the hull must have been seen on
+ * the near side of the plane and then on the far side. A body that is merely spawned in the portal
+ * mouth (or that sits in it) is never teleported, which keeps a sub-level spawned next to a portal
+ * where it was placed.
  *
  * <p>Before the ship is placed, the arrival area is searched for a spot where the hull overlaps no
  * terrain and no other sub-level; the smallest such shift from the exact mapped pose wins. When no
@@ -65,11 +70,6 @@ public final class SableSubLevelTransit {
     private static final Logger LOGGER = LoggerFactory.getLogger("immersive_portals/sable");
     
     private static final String TAG = "[ip-sable] ";
-    
-    /**
-     * Extra room around the portal opening used when testing whether the ship's centre is inside it.
-     */
-    private static final double OPENING_MARGIN = 2.0;
     
     /**
      * How far around the portal the ship is considered, on top of the ship's own size.
@@ -101,12 +101,11 @@ public final class SableSubLevelTransit {
      */
     private static final int CROSSING_COOLDOWN_TICKS = 60;
     
-    private static final Map<UUID, Map<UUID, Double>> LAST_PLANE_DISTANCE = new HashMap<>();
-    
     /**
-     * Where each ship's centre was at the previous tick.
+     * Last plane distance of each ship's furthest forward hull corner, per portal. Used to only hand
+     * a ship over when its whole hull actually went through the portal.
      */
-    private static final Map<UUID, Vec3> LAST_CENTER = new HashMap<>();
+    private static final Map<UUID, Map<UUID, Double>> LAST_HULL_DISTANCE = new HashMap<>();
     
     /**
      * Ships that just arrived and must leave the portal mouth before they may cross again.
@@ -194,8 +193,7 @@ public final class SableSubLevelTransit {
             }
         }
         
-        LAST_PLANE_DISTANCE.keySet().retainAll(seenShips);
-        LAST_CENTER.keySet().retainAll(seenShips);
+        LAST_HULL_DISTANCE.keySet().retainAll(seenShips);
         SUPPRESSED.retainAll(seenShips);
         COOLDOWN_UNTIL.keySet().retainAll(seenShips);
     }
@@ -218,12 +216,9 @@ public final class SableSubLevelTransit {
         }
         
         UUID shipId = ship.getUniqueId();
-        Map<UUID, Double> distances = LAST_PLANE_DISTANCE.computeIfAbsent(
+        Map<UUID, Double> hullDistances = LAST_HULL_DISTANCE.computeIfAbsent(
             shipId, k -> new HashMap<>()
         );
-        // the centre of the previous tick, to find where the hull passed the plane even when a
-        // fast ship crosses the whole band in one tick
-        Vec3 previousCenter = LAST_CENTER.get(shipId);
         Set<UUID> seenPortals = new HashSet<>();
         boolean touchingAnyPortal = false;
         
@@ -233,22 +228,30 @@ public final class SableSubLevelTransit {
             }
             
             double distance = portal.getDistanceToPlane(center);
+            double hullMaxDistance = maxHullPlaneDistance(portal, hull);
             seenPortals.add(portal.getUUID());
             if (hullOverlapsOpening(portal, hull, distance)) {
                 touchingAnyPortal = true;
             }
             
-            Double previous = distances.put(portal.getUUID(), distance);
+            Double previousHullDistance = hullDistances.put(portal.getUUID(), hullMaxDistance);
             if (SUPPRESSED.contains(shipId)) {
                 // the ship is still in the mouth of the portal it came out of
                 continue;
             }
-            if (previous == null || previousCenter == null
-                || !planeCrossed(previous, distance)) {
+            // Only a real crossing hands the ship over: its hull must have been on this side of the
+            // plane and now be entirely on the other side. A body spawned in the portal mouth, or
+            // one that comes to rest in it, therefore stays where it is.
+            if (previousHullDistance == null || previousHullDistance <= 0.0) {
                 continue;
             }
-            Vec3 crossingPoint = interpolateCrossing(previousCenter, center, previous, distance);
-            if (!isCenterInOpening(portal, crossingPoint)) {
+            // The ship straddles the portal plane until its whole hull is through: while part of
+            // it is still on this side the body stays in this dimension (the renderer draws the
+            // part that went through in the destination dimension, see SablePortalStraddleRenderer)
+            if (hullMaxDistance > 0.0) {
+                continue;
+            }
+            if (!hullFitsOpening(portal, hull)) {
                 continue;
             }
             Long cooldownUntil = COOLDOWN_UNTIL.get(shipId);
@@ -256,7 +259,7 @@ public final class SableSubLevelTransit {
                 continue;
             }
             
-            if (transfer(ship, portal, previous)) {
+            if (transfer(ship, portal)) {
                 return;
             }
         }
@@ -265,8 +268,7 @@ public final class SableSubLevelTransit {
             SUPPRESSED.remove(shipId);
         }
         
-        distances.keySet().retainAll(seenPortals);
-        LAST_CENTER.put(shipId, center);
+        hullDistances.keySet().retainAll(seenPortals);
     }
     
     private static void expireArrivalTickets(MinecraftServer server) {
@@ -300,25 +302,8 @@ public final class SableSubLevelTransit {
     
     private static void forgetShip(ServerSubLevel ship) {
         UUID shipId = ship.getUniqueId();
-        LAST_PLANE_DISTANCE.remove(shipId);
-        LAST_CENTER.remove(shipId);
+        LAST_HULL_DISTANCE.remove(shipId);
         SUPPRESSED.remove(shipId);
-    }
-    
-    /**
-     * @return the centre of the ship at the moment it passes the portal plane, between the last two
-     * ticks. A ship fast enough to clear the portal in a single tick never overlaps the plane in
-     * any tick, so the crossing can only be found by interpolating.
-     */
-    private static Vec3 interpolateCrossing(
-        Vec3 previousCenter, Vec3 center, double previousDistance, double distance
-    ) {
-        double denominator = previousDistance - distance;
-        if (Math.abs(denominator) < 1.0E-9) {
-            return center;
-        }
-        double fraction = Math.min(Math.max(previousDistance / denominator, 0.0), 1.0);
-        return previousCenter.lerp(center, fraction);
     }
     
     /**
@@ -336,8 +321,21 @@ public final class SableSubLevelTransit {
         return Math.abs(portal.getScale() - 1.0) <= 1.0E-6;
     }
     
-    private static boolean planeCrossed(double previous, double current) {
-        return (previous > 0.0 && current <= 0.0) || (previous < 0.0 && current >= 0.0);
+    /**
+     * @return the plane distance of the hull corner the furthest in front of the portal, so the
+     * whole hull is through the portal when it is not positive any more
+     */
+    private static double maxHullPlaneDistance(Portal portal, AABB hull) {
+        double max = -Double.MAX_VALUE;
+        for (int i = 0; i < 8; i++) {
+            Vec3 corner = new Vec3(
+                (i & 1) == 0 ? hull.minX : hull.maxX,
+                (i & 2) == 0 ? hull.minY : hull.maxY,
+                (i & 4) == 0 ? hull.minZ : hull.maxZ
+            );
+            max = Math.max(max, portal.getDistanceToPlane(corner));
+        }
+        return max;
     }
     
     /**
@@ -354,6 +352,14 @@ public final class SableSubLevelTransit {
             return false;
         }
         
+        return hullFitsOpening(portal, hull);
+    }
+    
+    /**
+     * @return whether the hull is inside the face of the portal (width and height), whatever its
+     * distance to the plane
+     */
+    private static boolean hullFitsOpening(Portal portal, AABB hull) {
         Vec3 center = hull.getCenter();
         Vec3 relative = center.subtract(portal.getOriginPos());
         double alongWidth = relative.dot(portal.getAxisW());
@@ -364,16 +370,7 @@ public final class SableSubLevelTransit {
             && Math.abs(alongHeight) <= portal.getHeight() * 0.5 + hull.getYsize();
     }
     
-    private static boolean isCenterInOpening(Portal portal, Vec3 center) {
-        Vec3 relative = center.subtract(portal.getOriginPos());
-        double alongWidth = relative.dot(portal.getAxisW());
-        double alongHeight = relative.dot(portal.getAxisH());
-        
-        return Math.abs(alongWidth) <= portal.getWidth() * 0.5 + OPENING_MARGIN
-            && Math.abs(alongHeight) <= portal.getHeight() * 0.5 + OPENING_MARGIN;
-    }
-    
-    private static boolean transfer(ServerSubLevel ship, Portal portal, double previousDistance) {
+    private static boolean transfer(ServerSubLevel ship, Portal portal) {
         if (!(ship.getLevel() instanceof ServerLevel fromLevel)) {
             return false;
         }
@@ -452,7 +449,7 @@ public final class SableSubLevelTransit {
                 TAG + "Refusing crossing of sub-level {} to {}: no free room near the portal",
                 ship.getUniqueId(), toLevel.dimension().identifier()
             );
-            pushBack(ship, portal, previousDistance);
+            pushBack(ship, portal);
             return false;
         }
         
@@ -470,7 +467,7 @@ public final class SableSubLevelTransit {
                 TAG + "Cannot transfer sub-level {}: no free plot in {}",
                 ship.getUniqueId(), toLevel.dimension().identifier()
             );
-            pushBack(ship, portal, previousDistance);
+            pushBack(ship, portal);
             return false;
         }
         
@@ -521,7 +518,7 @@ public final class SableSubLevelTransit {
                 TAG + "Cannot rebuild sub-level data for {} in {}",
                 ship.getUniqueId(), toLevel.dimension().identifier()
             );
-            pushBack(ship, portal, previousDistance);
+            pushBack(ship, portal);
             return false;
         }
         
@@ -531,7 +528,7 @@ public final class SableSubLevelTransit {
                 TAG + "Cannot load sub-level {} in {}",
                 ship.getUniqueId(), toLevel.dimension().identifier()
             );
-            pushBack(ship, portal, previousDistance);
+            pushBack(ship, portal);
             return false;
         }
         
@@ -575,7 +572,7 @@ public final class SableSubLevelTransit {
         
         SUPPRESSED.add(shipId);
         COOLDOWN_UNTIL.put(shipId, tickCounter + CROSSING_COOLDOWN_TICKS);
-        LAST_PLANE_DISTANCE.remove(shipId);
+        LAST_HULL_DISTANCE.remove(shipId);
         
         LOGGER.info(
             TAG + "Transferred sub-level {} from {} to {} ({} entities, shifted {} blocks)",
@@ -771,13 +768,13 @@ public final class SableSubLevelTransit {
      * Sends a ship whose crossing was refused back out of the portal so it does not sit in the
      * opening and retry every tick.
      */
-    private static void pushBack(ServerSubLevel ship, Portal portal, double previousDistance) {
+    private static void pushBack(ServerSubLevel ship, Portal portal) {
         RigidBodyHandle handle = RigidBodyHandle.of(ship);
         if (handle != null) {
-            // send the ship back to the side it came from, not further through the portal
-            double side = previousDistance >= 0.0 ? 1.0 : -1.0;
+            // the hull only gets here after coming from the positive side of the plane, so push it
+            // back out the way it came instead of further through the portal
             Vec3 normal = portal.getNormal();
-            Vector3d push = new Vector3d(normal.x, normal.y, normal.z).mul(0.75 * side);
+            Vector3d push = new Vector3d(normal.x, normal.y, normal.z).mul(0.75);
             handle.addLinearAndAngularVelocity(push, new Vector3d());
         }
         
