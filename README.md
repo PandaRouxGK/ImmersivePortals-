@@ -32,14 +32,14 @@ The source ship is removed after the passengers have moved.
 - **Sable** `2.0.6` for 26.3 (fabric) at runtime, with its companion/Veil dependencies. Without Sable
   the mod behaves like the upstream Immersive Portals Continued.
 - To build, the Sable port's build outputs must exist at the paths used by `build.gradle`:
-  `ports-26.3/sable/build/libs`, `ports-26.3/sable/companion/build/libs` and
-  `ports-26.3/veil/build/libs` (sibling directories of this repository in the workspace).
+  `forks/sable/build/libs`, `forks/sable/companion/build/libs` and
+  `forks/veil/build/libs` (sibling directories of this repository in the workspace).
   Alternatively, point the three `compileOnly files(...)` entries at your own Sable jars.
 
 ## Build and install
 
 ```bash
-cd mes-mods/ipc-sable
+cd mods/ipc-sable
 ./gradlew build -x test --no-daemon
 cp build/libs/immersive-portals-26.3.0-beta.1-mc26.3-fabric.jar <instance>/mods/
 ```

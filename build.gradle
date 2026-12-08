@@ -71,11 +71,11 @@ dependencies {
     compileOnly "${project.sodium_path}"
     compileOnly "${project.iris_path}"
 
-    // Sable sub-level integration (built by the sibling Minecraft-26.3/ports-26.3/sable project)
+    // Sable sub-level integration (built by the sibling Minecraft-26.3-Fabric/forks/sable project)
     compileOnly files(
-        "../../ports-26.3/sable/build/libs/sable-fabric-26.3-2.0.6-port.1+mc26.3.jar",
-        "../../ports-26.3/sable/companion/build/libs/sable-companion-fabric-26.3-1.6.0-port.1+mc26.3.jar",
-        "../../ports-26.3/veil/build/libs/veil-fabric-4.3.2-port.1+mc26.3.jar"
+        "../../forks/sable/build/libs/sable-fabric-26.3-2.0.6-port.1+mc26.3.jar",
+        "../../forks/sable/companion/build/libs/sable-companion-fabric-26.3-1.6.0-port.1+mc26.3.jar",
+        "../../forks/veil/build/libs/veil-fabric-4.3.2-port.1+mc26.3.jar"
     )
 
     api project(':dimlib')
