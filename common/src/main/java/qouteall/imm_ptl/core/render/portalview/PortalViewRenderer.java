@@ -81,21 +81,29 @@ public class PortalViewRenderer {
     private static long viewRenderNanos = 0;
     private static long portalFullNanos = 0;
     private static long lastPortalLogNanos = 0;
+    private static int framesInWindow = 0;
+    private static int viewsAtRenderMax = 0;
 
     private static void logPortalTime() {
+        framesInWindow++;
         long now = System.nanoTime();
         if (now - lastPortalLogNanos < 500_000_000L) {
             return;
         }
         lastPortalLogNanos = now;
+        int frames = framesInWindow;
         LOGGER.info(
-            "IPFPS {} frameTimeMs={} views={} portalFullMs={}",
+            "IPFPS {} frameTimeMs={} views={} portalMsPerFrame={} frames={} viewsAtRender={}",
             client().getFps(),
             client().getFps() <= 0 ? "?" : String.format("%.3f", 1000.0 / client().getFps()),
             views.size(),
-            String.format("%.3f", portalFullNanos / 1.0E6)
+            String.format("%.3f", frames <= 0 ? -1.0 : portalFullNanos / 1.0E6 / frames),
+            frames,
+            viewsAtRenderMax
         );
         portalFullNanos = 0;
+        framesInWindow = 0;
+        viewsAtRenderMax = 0;
     }
     private static final Logger LOGGER = LoggerFactory.getLogger(PortalViewRenderer.class);
 
@@ -1539,6 +1547,7 @@ public class PortalViewRenderer {
         // Compute target dimensions before recursing into nested children; defer Iris target acquisition
         // until after nested children finish so nested views never clobber pendingSlot / pendingNewTarget.
         final boolean irisView = irisViewsThisFrame;
+        viewsAtRenderMax = java.lang.Math.max(viewsAtRenderMax, views.size() + 1);
         if (frameCounter % 60 == 0) {
             LOGGER.info("IPIRIS perView={} global={} portal={}", irisView, irisViewsThisFrame, portal.getUUID());
         }
