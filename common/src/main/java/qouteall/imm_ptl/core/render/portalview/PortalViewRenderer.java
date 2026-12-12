@@ -120,6 +120,8 @@ public class PortalViewRenderer {
     }
 
     private static long lastFpsLogNanos = 0;
+    // nanoseconds spent rendering destination views since the last log line (measurement instrument)
+    private static long viewRenderNanos = 0;
 
     private static void logFps() {
         long now = System.nanoTime();
@@ -127,7 +129,17 @@ public class PortalViewRenderer {
             return;
         }
         lastFpsLogNanos = now;
-        LOGGER.info("IPFPS {} cache={} views={}", client().getFps(), VIEW_CACHE_ENABLED, views.size());
+        int fps = client().getFps();
+        long viewNanos = viewRenderNanos;
+        viewRenderNanos = 0;
+        double frames = fps * 0.5;
+        LOGGER.info(
+            "IPFPS {} frameTimeMs={} viewMs={} viewMsPerFrame={} cache={} views={}",
+            fps, fps <= 0 ? "?" : String.format("%.3f", 1000.0 / fps),
+            String.format("%.3f", viewNanos / 1.0E6),
+            String.format("%.3f", frames <= 0 ? -1.0 : viewNanos / 1.0E6 / frames),
+            VIEW_CACHE_ENABLED, views.size()
+        );
     }
 
     public static void onDimensionRemoved(net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dim) {
@@ -1927,6 +1939,7 @@ public class PortalViewRenderer {
         boolean irisView, @org.jetbrains.annotations.Nullable Vector4f shaderClip, int subtreeLiveShaderCap,
         boolean[] deferredOut
     ) {
+        long renderStartNanos = System.nanoTime();
         // Nested views first: every extraction/render overwrites the shared level render state, so everything seen
         // through this destination's own portals is rendered before this destination is extracted.
         List<PortalView> nested = java.util.Collections.emptyList();
@@ -2306,6 +2319,7 @@ public class PortalViewRenderer {
             return target;
         }
         finally {
+            viewRenderNanos += System.nanoTime() - renderStartNanos;
             if (!targetReturned && !irisView && target != null) {
                 recycleTarget(target);
             }
