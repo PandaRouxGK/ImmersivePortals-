@@ -344,6 +344,27 @@ public class ClientTeleportationManager {
         Vec3 newThisTickEyePos = teleportation.newThisTickEyePos();
         Vec3 newLastTickEyePos = teleportation.newLastTickEyePos();
         
+        // leave the destination plane, same rule as the server, so the player does not land inside the
+        // destination portal and get sent back at once
+        {
+            Vec3 exitDirection = portal.transformLocalVecNonScale(
+                player.getDeltaMovement().lengthSqr() > 1.0E-6
+                    ? player.getDeltaMovement()
+                    : thisTickEyePos.subtract(portal.getOriginPos())
+            );
+            Vec3 pushed = TeleportationUtil.getExitEyePos(
+                portal, newThisTickEyePos, exitDirection,
+                player.getBoundingBox().move(newThisTickEyePos.subtract(thisTickEyePos)),
+                Math.max(0.4, player.getBbWidth() * 0.5 + 0.3),
+                ClientWorldLoader.getOptionalWorld(portal.getDestDim())
+            );
+            Vec3 shift = pushed.subtract(newThisTickEyePos);
+            if (shift.lengthSqr() > 0) {
+                newThisTickEyePos = pushed;
+                newLastTickEyePos = newLastTickEyePos.add(shift);
+            }
+        }
+        
         ClientLevel fromWorld = client.level;
         ResourceKey<Level> fromDimension = fromWorld.dimension();
         

@@ -47,6 +47,86 @@ public class TeleportationUtil {
         return new PortalPointVelocity(thisSideVelocity, otherSideVelocity);
     }
     
+    // distances tried in front of the destination plane, in blocks, before moving sideways
+    private static final double[] EXIT_FORWARD_STEPS = {0.0, 0.6, 1.2, 1.8, 2.4};
+    private static final double[] EXIT_SIDE_STEPS = {0.75, -0.75, 1.5, -1.5};
+    private static final double EXIT_UP_STEP = 1.2;
+
+    /**
+     * Where an entity must stand after going through a portal.
+     * <p>
+     * {@code portal.transformPoint(...)} maps a point onto the destination plane exactly, so an entity that crosses
+     * the plane ends up standing inside the destination portal. The next tick it collides with that portal again and
+     * is sent back: an endless back and forth between the two dimensions. So the landing point is pushed in front of
+     * the destination plane, on the side the entity keeps moving to, far enough for its own width. When that space is
+     * taken, the next free place is used: further forward, then to the sides, then above.
+     *
+     * @param mappedEyePos      the eye position produced by the portal transform
+     * @param exitDirection     world direction the entity keeps moving to, in the destination frame
+     * @param boxAtMappedPos    the entity bounding box at {@code mappedEyePos}
+     * @param minDistance       how far the entity has to leave the plane (its half width plus a margin)
+     * @param destWorld         destination world for the obstruction test, null when unknown
+     */
+    public static Vec3 getExitEyePos(
+        Portal portal,
+        Vec3 mappedEyePos,
+        Vec3 exitDirection,
+        net.minecraft.world.phys.AABB boxAtMappedPos,
+        double minDistance,
+        @Nullable net.minecraft.world.level.Level destWorld
+    ) {
+        Vec3 dir = exitDirection.lengthSqr() < 1.0E-8 ? Vec3.ZERO : exitDirection.normalize();
+        if (dir.lengthSqr() < 0.5) {
+            // no usable direction: still leave the plane, away from the destination portal's own content side
+            dir = portal.getContentDirection().scale(-1);
+            if (dir.lengthSqr() < 1.0E-6) {
+                return mappedEyePos;
+            }
+            dir = dir.normalize();
+        }
+
+        Vec3 side = dir.cross(new Vec3(0, 1, 0));
+        if (side.lengthSqr() < 1.0E-6) {
+            side = new Vec3(1, 0, 0);
+        }
+        side = side.normalize();
+
+        for (double step : EXIT_FORWARD_STEPS) {
+            Vec3 candidate = mappedEyePos.add(dir.scale(minDistance + step));
+            if (isExitPosFree(candidate, mappedEyePos, boxAtMappedPos, destWorld)) {
+                return candidate;
+            }
+        }
+        for (double offset : EXIT_SIDE_STEPS) {
+            Vec3 candidate = mappedEyePos.add(dir.scale(minDistance)).add(side.scale(offset));
+            if (isExitPosFree(candidate, mappedEyePos, boxAtMappedPos, destWorld)) {
+                return candidate;
+            }
+        }
+        Vec3 above = mappedEyePos.add(dir.scale(minDistance)).add(0, EXIT_UP_STEP, 0);
+        if (isExitPosFree(above, mappedEyePos, boxAtMappedPos, destWorld)) {
+            return above;
+        }
+        // everything is taken: the plain pushed-out position is still better than the plane itself
+        return mappedEyePos.add(dir.scale(minDistance));
+    }
+
+    private static boolean isExitPosFree(
+        Vec3 candidateEyePos, Vec3 mappedEyePos, net.minecraft.world.phys.AABB boxAtMappedPos,
+        @Nullable net.minecraft.world.level.Level destWorld
+    ) {
+        if (destWorld == null) {
+            return true;
+        }
+        net.minecraft.world.phys.AABB moved = boxAtMappedPos.move(candidateEyePos.subtract(mappedEyePos));
+        net.minecraft.core.BlockPos center = net.minecraft.core.BlockPos.containing(moved.getCenter());
+        if (!destWorld.hasChunkAt(center)) {
+            // the chunk is not loaded, so nothing can be said: take this position instead of searching blindly
+            return true;
+        }
+        return destWorld.noCollision(moved);
+    }
+
     public static void transformEntityVelocity(
         Portal portal, Entity entity,
         PortalPointVelocity portalPointVelocity,

@@ -207,7 +207,15 @@ public class ServerTeleportationManager {
             notifyChasersForPlayer(player, portal);
             
             ResourceKey<Level> dimensionTo = portal.getDestDim();
-            Vec3 newEyePos = portal.transformPoint(eyePosBeforeTeleportation);
+            Vec3 mappedEyePos = portal.transformPoint(eyePosBeforeTeleportation);
+            Vec3 newEyePos = TeleportationUtil.getExitEyePos(
+                portal,
+                mappedEyePos,
+                portal.transformLocalVecNonScale(getExitDirection(player, eyePosBeforeTeleportation, portal)),
+                player.getBoundingBox().move(mappedEyePos.subtract(eyePosBeforeTeleportation)),
+                Math.max(0.4, player.getBbWidth() * 0.5 + 0.3),
+                player.level().getServer() == null ? null : player.level().getServer().getLevel(dimensionTo)
+            );
             
             recordLastPosition(player, dimensionBefore, oldFeetPos);
             
@@ -629,6 +637,23 @@ public class ServerTeleportationManager {
         }
     }
     
+    /**
+     * The world direction an entity keeps moving to when it leaves the destination portal. The velocity is used when
+     * it is big enough, otherwise the direction away from the source portal, which the transform maps to the
+     * direction away from the destination portal.
+     */
+    private static Vec3 getExitDirection(Entity entity, Vec3 eyePosBeforeTeleportation, Portal portal) {
+        Vec3 velocity = entity.getDeltaMovement();
+        if (velocity.lengthSqr() > 1.0E-6) {
+            return velocity;
+        }
+        Vec3 away = eyePosBeforeTeleportation.subtract(portal.getOriginPos());
+        if (away.lengthSqr() > 1.0E-4) {
+            return away;
+        }
+        return portal.getNormal().scale(-1);
+    }
+
     private static Vec3 getRegularEntityTeleportedEyePos(Entity entity, Portal portal) {
         // the teleportation is delayed by 1 tick
         // the entity may be behind the portal or in front of the portal at this time
@@ -648,9 +673,15 @@ public class ServerTeleportationManager {
             collidingPoint = eyePosLastTick;
         }
         
-        Vec3 result = portal.transformPoint(collidingPoint)
-            .add(deltaMovementDirection.scale(0.05));
-        return result;
+        Vec3 mappedEyePos = portal.transformPoint(collidingPoint);
+        return TeleportationUtil.getExitEyePos(
+            portal,
+            mappedEyePos,
+            portal.transformLocalVecNonScale(deltaMovement),
+            entity.getBoundingBox().move(mappedEyePos.subtract(eyePosThisTick)),
+            Math.max(0.35, entity.getBbWidth() * 0.5 + 0.25),
+            entity.level().getServer() == null ? null : entity.level().getServer().getLevel(portal.getDestDim())
+        );
     }
     
     /**
