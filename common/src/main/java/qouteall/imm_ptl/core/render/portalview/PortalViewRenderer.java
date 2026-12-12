@@ -142,16 +142,10 @@ public class PortalViewRenderer {
         float scale = best >= 0.95
             ? 1.0f
             : (float) java.lang.Math.max(0.35, java.lang.Math.min(1.0, java.lang.Math.round(java.lang.Math.sqrt(best) * 4.0) / 4.0));
-        boolean changed = java.lang.Math.abs(scale - autoViewScale) >= 0.25f && frameCounter - lastScaleChangeFrame >= 10;
-        if (changed) {
+        if (java.lang.Math.abs(scale - autoViewScale) >= 0.25f && frameCounter - lastScaleChangeFrame >= 10) {
             autoViewScale = scale;
             lastScaleChangeFrame = frameCounter;
-        }
-        if (changed || frameCounter % 40 == 0) {
-            LOGGER.info(
-                "IPSCALE scale={} fraction={} forced={} applied={}",
-                scale, String.format("%.3f", best), VIEW_SCALE_PROP, autoViewScale
-            );
+            LOGGER.info("IPSCALE scale={} fraction={} target={}x{}", scale, String.format("%.3f", best), -1, -1);
         }
     }
 
