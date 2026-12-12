@@ -29,6 +29,23 @@ import java.util.List;
 
 public class PortalCollisionHandler {
     private static final int maxCollidingPortals = 6;
+
+    private static final org.slf4j.Logger IPARROW_LOGGER =
+        org.slf4j.LoggerFactory.getLogger("IPARROW");
+
+    private static void logDrop(Entity entity, Portal portal, String reason) {
+        if (entity instanceof net.minecraft.world.entity.player.Player) {
+            return;
+        }
+        net.minecraft.world.phys.AABB bb = entity.getBoundingBox();
+        net.minecraft.world.phys.AABB stretched = CollisionHelper.getStretchedBoundingBox(entity);
+        net.minecraft.world.phys.Vec3 eye = entity.getEyePosition(0);
+        IPARROW_LOGGER.info(
+            "IPARROW type={} reason={} eye={} bb={} stretched={} distPlane={} tick={}",
+            entity.getType(), reason, eye, bb, stretched,
+            String.format("%.3f", portal.getDistanceToPlane(eye)), entity.tickCount
+        );
+    }
     
     public long lastActiveTime;
     public final List<PortalCollisionEntry> portalCollisions = new ArrayList<>();
@@ -45,10 +62,12 @@ public class PortalCollisionHandler {
             
             AABB stretchedBoundingBox = CollisionHelper.getStretchedBoundingBox(entity);
             if (!stretchedBoundingBox.inflate(0.5).intersects(p.portal.getBoundingBox())) {
+                logDrop(entity, p.portal, "no-intersection");
                 return true;
             }
             
             if (Math.abs(getTiming(entity) - p.activeTime) >= 3) {
+                logDrop(entity, p.portal, "tick-window");
                 return true;
             }
             
@@ -59,6 +78,7 @@ public class PortalCollisionHandler {
             if (!CollisionHelper.mayEntityCollideWithPortal(
                 entity, p.portal, entity.getEyePosition(0), entity.getBoundingBox()
             )) {
+                logDrop(entity, p.portal, "outside-opening");
                 return true;
             }
             
