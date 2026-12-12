@@ -1565,13 +1565,18 @@ public class PortalViewRenderer {
     ) {
         double range = PortalRenderer.getRenderRange();
 
+        boolean viewLog = parent == null && Boolean.getBoolean("ip.viewlog");
+        java.util.List<String> skipReasons = viewLog ? new ArrayList<>() : null;
+        int[] candidateCount = {0};
         List<Portal> result = new ArrayList<>();
         java.util.stream.Stream<Portal> candidates = parent == null
             ? CHelper.getClientNearbyPortals(range)
             : qouteall.imm_ptl.core.IPMcHelper.getNearbyPortals(world, cameraPos, range);
         qouteall.q_misc_util.my_util.Plane parentInnerClip = parent != null ? parent.getInnerClipping() : null;
         candidates.forEach(portal -> {
+            candidateCount[0]++;
             if (!portal.isPortalValid()) {
+                if (viewLog) {skipReasons.add(portal.getUUID() + " invalid");}
                 return;
             }
             if (parent != null) {
@@ -1597,26 +1602,38 @@ public class PortalViewRenderer {
                 }
             }
             if (!portal.isVisible()) {
+                if (viewLog) {skipReasons.add(portal.getUUID() + " not visible");}
                 return;
             }
             if (!portal.isRoughlyVisibleTo(cameraPos)) {
+                if (viewLog) {skipReasons.add(portal.getUUID() + " not roughly visible to camera");}
                 return;
             }
             double distance = portal.getDistanceToNearestPointInPortal(cameraPos);
             if (distance > range) {
+                if (viewLog) {skipReasons.add(portal.getUUID() + " distance " + distance + " > range " + range);}
                 return;
             }
             if (distance > 0.1) {
                 Frustum frustum = camera.getCullFrustum();
                 if (!frustum.isVisible(portal.getThinBoundingBox())) {
+                    if (viewLog) {skipReasons.add(portal.getUUID() + " outside frustum, distance " + distance);}
                     return;
                 }
             }
             if (!PortalRenderer.PORTAL_RENDERING_PREDICATE.invoker().test(portal)) {
+                if (viewLog) {skipReasons.add(portal.getUUID() + " rejected by rendering predicate");}
                 return;
             }
             result.add(portal);
         });
+
+        if (viewLog) {
+            LOGGER.info(
+                "IPVIEW candidates={} kept={} cameraPos={} range={} skipped={}",
+                candidateCount[0], result.size(), cameraPos, range, skipReasons
+            );
+        }
 
         result.sort(Comparator.comparingDouble(p -> p.getDistanceToNearestPointInPortal(cameraPos)));
 
