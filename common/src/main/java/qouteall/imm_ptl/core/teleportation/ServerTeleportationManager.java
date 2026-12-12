@@ -272,7 +272,10 @@ public class ServerTeleportationManager {
             
             teleportPlayer(player, dimensionTo, newEyePos);
             
-            PortalTeleportLock.arm(player, dimensionTo);
+            PortalTeleportLock.arm(
+                player, dimensionTo, mappedEyePos,
+                TeleportationUtil.getExitOutDirection(portal, player.getDeltaMovement()), 1
+            );
             
             portal.onEntityTeleportedOnServer(player);
             
@@ -649,8 +652,11 @@ public class ServerTeleportationManager {
         McHelper.setEyePos(entity, newEyePos, newEyePos);
         McHelper.updateBoundingBox(entity);
         
-        // do not send him back while he stands in the arrival zone (a mob may land in the doorway)
-        PortalTeleportLock.arm(entity, portal.getDestDim());
+        // do not send him back while he stands on the arrival side of the destination plane
+        PortalTeleportLock.arm(
+            entity, portal.getDestDim(), newEyePos,
+            TeleportationUtil.getExitOutDirection(portal, Vec3.ZERO), 1
+        );
         
         // living entities do position interpolation
         // it may interpolate into unloaded chunks and stuck

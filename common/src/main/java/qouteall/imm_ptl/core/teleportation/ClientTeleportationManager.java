@@ -408,8 +408,12 @@ public class ClientTeleportationManager {
             player, newThisTickEyePos, newLastTickEyePos, RenderStates.getPartialTick()
         );
         
-        // block a new crossing while he stays in the arrival zone (he may stand in the portal)
-        PortalTeleportLock.arm(player, toDimension);
+        // no second crossing while he stays on the arrival side of the destination plane; he may stand in
+        // the portal and come back by crossing the plane the other way
+        PortalTeleportLock.arm(
+            player, toDimension, newThisTickEyePos,
+            TeleportationUtil.getExitOutDirection(portal, player.getDeltaMovement()), 1
+        );
         
         McHelper.adjustVehicle(player);
         

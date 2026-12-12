@@ -3,47 +3,71 @@ package qouteall.imm_ptl.core.teleportation;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
+import org.slf4j.LoggerFactory;
 
 import java.util.Map;
 import java.util.WeakHashMap;
 
 /**
- * Stops the same crossing from being detected twice in a row.
+ * Stops the same crossing from being detected twice in a row, and lets the entity come back at once.
  * <p>
- * A player may stand in the middle of a portal, half on each side, and look through it. His position is then
- * on the destination plane, so a naive crossing test sees him go through on the next tick, and the two sides
- * send him back and forth. Pushing him out of the plane fixed the symptom and lost the feature.
+ * A player may stand in the middle of a portal and look through it. His position is then on the destination
+ * plane, so a naive crossing test sees him go through again on the next tick. A zone lock (block him until he
+ * walks away) fixed that but forbade the return: a player who stays on the portal block could never go back.
  * <p>
- * This lock is the real fix: after a teleport the entity is locked while it stays in the arrival zone, and for
- * a few ticks after it leaves. The lock uses the entity portal cooldown of the game ({@code PortalCooldown}),
- * the same field vanilla nether portals read, so every teleport path respects it.
+ * This lock is directional. At the arrival it remembers the side of the destination plane the entity is on.
+ * It stays locked while the entity is on that side, and it unlocks as soon as the entity reaches the other
+ * side, even by a few centimetres and without leaving the portal. The game portal cooldown is set too, so two
+ * crossings never happen within two ticks.
  */
 public final class PortalTeleportLock {
     /**
-     * Ticks blocked after the entity leaves the arrival zone. Without it, an entity that leaves the zone and
-     * comes back within the same tick is sent again.
+     * Ticks blocked right after a crossing. The game decrements it, and every teleport path reads it.
      */
-    private static final int RELEASE_TICKS = 5;
+    private static final int RELEASE_TICKS = 2;
 
     /**
-     * Half size, in blocks, of the extra space around the arrival box that still counts as "in the portal".
+     * How far past the plane the entity has to go to count as "on the other side". Without it, the tiny
+     * jitter of a standing player would unlock the portal and send him back.
      */
-    private static final double ZONE_MARGIN = 0.8;
+    private static final double UNLOCK_DISTANCE = 0.05;
 
-    private record Zone(ResourceKey<Level> dimension, AABB box) {}
+    private static final org.slf4j.Logger IPEXIT_LOGGER =
+        org.slf4j.LoggerFactory.getLogger("IPEXIT");
 
-    private static final Map<Entity, Zone> ZONES = new WeakHashMap<>();
+    private record Lock(
+        ResourceKey<Level> dimension,
+        Vec3 planePoint,
+        Vec3 planeNormal,
+        int arrivalSide
+    ) {}
+
+    private static final Map<Entity, Lock> LOCKS = new WeakHashMap<>();
 
     private PortalTeleportLock() {}
 
     /**
      * Call right after the entity has been placed on the other side.
+     *
+     * @param arrivalPoint  a point of the destination plane (the mapped eye position)
+     * @param planeNormal   the direction the entity leaves the destination portal to
+     * @param arrivalSide   +1 when the entity is on the normal side of the plane, -1 otherwise
      */
-    public static void arm(Entity entity, ResourceKey<Level> dimension) {
-        ZONES.put(entity, new Zone(dimension, entity.getBoundingBox().inflate(ZONE_MARGIN)));
+    public static void arm(
+        Entity entity, ResourceKey<Level> dimension, Vec3 arrivalPoint, Vec3 planeNormal, int arrivalSide
+    ) {
+        Vec3 normal = planeNormal.lengthSqr() < 1.0E-8 ? new Vec3(0, 1, 0) : planeNormal.normalize();
+        int side = arrivalSide >= 0 ? 1 : -1;
+
+        LOCKS.put(entity, new Lock(dimension, arrivalPoint, normal, side));
         entity.setPortalCooldown(RELEASE_TICKS);
+
+        IPEXIT_LOGGER.info(
+            "IPEXIT lock arm entity={} dim={} planePoint={} normal={} side={} cooldown={}",
+            entity.getType(), dimension.identifier(), arrivalPoint, normal, side, entity.getPortalCooldown()
+        );
     }
 
     /**
@@ -54,35 +78,47 @@ public final class PortalTeleportLock {
             return false;
         }
 
-        Zone zone = ZONES.get(entity);
+        Lock lock = LOCKS.get(entity);
 
-        if (zone == null) {
+        if (lock == null) {
             return entity.isOnPortalCooldown();
         }
 
-        boolean inZone = entity.level().dimension() == zone.dimension()
-            && zone.box().intersects(entity.getBoundingBox());
-
-        if (!inZone) {
-            ZONES.remove(entity);
+        if (entity.level().dimension() != lock.dimension()) {
+            release(entity, "left the dimension");
             return entity.isOnPortalCooldown();
         }
 
-        // stay locked as long as the entity stands in the arrival zone
-        if (entity.getPortalCooldown() < RELEASE_TICKS) {
-            entity.setPortalCooldown(RELEASE_TICKS);
+        double signedDistance = entity.getEyePosition().subtract(lock.planePoint()).dot(lock.planeNormal());
+        boolean onArrivalSide = lock.arrivalSide() > 0
+            ? signedDistance > -UNLOCK_DISTANCE
+            : signedDistance < UNLOCK_DISTANCE;
+
+        if (!onArrivalSide) {
+            release(entity, "other side, signedDistance=" + String.format("%.3f", signedDistance));
+            return entity.isOnPortalCooldown();
         }
+
         return true;
+    }
+
+    private static void release(Entity entity, String reason) {
+        LOCKS.remove(entity);
+        IPEXIT_LOGGER.info(
+            "IPEXIT lock release entity={} reason={} eye={}", entity.getType(), reason, entity.getEyePosition()
+        );
     }
 
     /**
      * For the log: what the lock holds, if anything.
      */
     public static String describe(Entity entity) {
-        Zone zone = ZONES.get(entity);
-        if (zone == null) {
+        Lock lock = LOCKS.get(entity);
+        if (lock == null) {
             return "cooldown=" + entity.getPortalCooldown();
         }
-        return "zone=" + zone.dimension().identifier() + " " + zone.box() + " cooldown=" + entity.getPortalCooldown();
+        double signedDistance = entity.getEyePosition().subtract(lock.planePoint()).dot(lock.planeNormal());
+        return "side=" + lock.arrivalSide() + " signedDistance=" + String.format("%.3f", signedDistance)
+            + " cooldown=" + entity.getPortalCooldown();
     }
 }

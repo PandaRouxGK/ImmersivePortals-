@@ -68,7 +68,7 @@ public class TeleportationUtil {
      * side puts the entity inside the destination portal, so the next tick sends it back and the two portals
      * throw it from one dimension to the other.
      */
-    private static Vec3 getExitOutDirection(Portal portal, Vec3 exitDirection) {
+    public static Vec3 getExitOutDirection(Portal portal, Vec3 exitDirection) {
         Vec3 out = portal.getContentDirection();
         if (out.lengthSqr() < 1.0E-6) {
             out = exitDirection;
