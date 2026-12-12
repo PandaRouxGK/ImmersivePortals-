@@ -48,3 +48,35 @@ IPENT teleportRegularEntity start Zombie[...] advanced=true
 Use it to see which test rejected an entity. Projectiles add their velocity to `nextEye`, so they are detected one tick earlier than a walking mob.
 
 A test that means something needs: a floor at the exact height of the portal opening on both sides, no player inside the portal (a player absorbs projectiles), and the entity read right after the crossing. A mob with AI on does not keep a `Motion` you set: either push it every tick, or build a corridor it has to walk through.
+
+## Measured result: the destination view cache (removed)
+
+Scene: world `ip-perf-2`, one 9x5 obsidian frame lit with flint and steel at
+`(-5..3, 70..74, 40)` (7x3 opening), stone platform, camera at `(-1, 70, 50)`
+looking at `(-1, 72.5, 40.5)`: the portal fills more than half of the screen.
+Destination confirmed in the log: `dest minecraft:the_nether loadedChunks=289
+visibleSections=834`. Client at 1280x720, render distance 12, simulation
+distance 12, vsync off, three other Minecraft clients running on the same
+machine (load average 4.6 to 7.1).
+
+Six rounds of 30 s, cache off / on / off / on / off / on, `views>0` on every
+sample (zero-view count 0 on all six rounds):
+
+| round | cache | median viewMsPerFrame | MAD | min | max |
+|---|---|---|---|---|---|
+| a1 | off | 6.309 | 0.472 | 2.838 | 33.638 |
+| b1 | on | 4.060 | 0.478 | 3.121 | 46.133 |
+| a2 | off | 4.217 | 0.467 | 1.995 | 29.213 |
+| b2 | on | 5.998 | 1.334 | 3.425 | 30.664 |
+| a3 | off | 5.792 | 1.410 | 3.346 | 36.329 |
+| b3 | on | 6.370 | 2.156 | 3.279 | 26.492 |
+
+Median of the round medians: off 5.792 ms, on 5.998 ms, gain -3.6 %. The
+rounds overlap (best "on" 4.060 is under worst "off" 6.309, and the reverse),
+so the result is "not shown". The total frame time stays at 8.4 to 8.8 ms
+(about 119 fps) on every round: it is capped on this machine and cannot carry
+the comparison, only `viewMsPerFrame` can.
+
+Verdict: the cache is not proven, so it is removed (commit reverting
+452bd885). The same measurement on the small 2x3 portal seen from 6 blocks had
+given 0.4 to 0.7 ms per frame, which is too small to compare.
