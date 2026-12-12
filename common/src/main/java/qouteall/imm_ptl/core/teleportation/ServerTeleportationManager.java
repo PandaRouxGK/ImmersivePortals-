@@ -60,6 +60,12 @@ public class ServerTeleportationManager {
     // rejected requests come from clients, so a client must not be able to flood the log
     // (from the 26.3 port by CaseBacon)
     private static final LimitedLogger REJECTION_LOGGER = new LimitedLogger(100);
+
+    /**
+     * Reason given by {@link TeleportRequestCheck} while the server still waits for the client to accept a
+     * teleport it started.
+     */
+    private static final String REASON_AWAITING_TELEPORT = "has awaiting teleport";
     
     private final Set<Entity> teleportingEntities = new HashSet<>();
     private final WeakHashMap<Entity, Long> lastTeleportGameTime = new WeakHashMap<>();
@@ -264,7 +270,13 @@ public class ServerTeleportationManager {
                 player, player.level().dimension().identifier(), player.position(),
                 portal, failReason
             );
-            resyncRejectedPlayer(player);
+            // A teleport the server started is still waiting for the client to accept it. Sending the player
+            // back to the server position here moves him into the portal he just left, the client crosses it
+            // again, and the two sides throw him back and forth. Let the pending teleport land instead: the
+            // next position packet from the server, or from the client, reconciles the two sides.
+            if (!REASON_AWAITING_TELEPORT.equals(failReason)) {
+                resyncRejectedPlayer(player);
+            }
         }
         return failReason;
     }
