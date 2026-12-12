@@ -79,6 +79,24 @@ public class PortalViewRenderer {
     private static int reusedViews = 0;
     // nanoseconds spent rendering destination views since the last log line (measurement instrument)
     private static long viewRenderNanos = 0;
+    private static long portalFullNanos = 0;
+    private static long lastPortalLogNanos = 0;
+
+    private static void logPortalTime() {
+        long now = System.nanoTime();
+        if (now - lastPortalLogNanos < 500_000_000L) {
+            return;
+        }
+        lastPortalLogNanos = now;
+        LOGGER.info(
+            "IPFPS {} frameTimeMs={} views={} portalFullMs={}",
+            client().getFps(),
+            client().getFps() <= 0 ? "?" : String.format("%.3f", 1000.0 / client().getFps()),
+            views.size(),
+            String.format("%.3f", portalFullNanos / 1.0E6)
+        );
+        portalFullNanos = 0;
+    }
     private static final Logger LOGGER = LoggerFactory.getLogger(PortalViewRenderer.class);
 
     private static Minecraft client() {
@@ -1094,6 +1112,7 @@ public class PortalViewRenderer {
 
         qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.Invoker iris =
             qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.invoker;
+        logPortalTime();
         irisViewsThisFrame = false;
         touchedMainRendererThisFrame = false;
         if (!isRenderingViews) {
@@ -1281,10 +1300,12 @@ public class PortalViewRenderer {
                         restoreIrisState = iris.preserveCameraState();
                     }
                     int prevViewsSize = views.size();
+                    long portalStartNanos = System.nanoTime();
                     renderPortalView(
                         gameRenderer, deltaTracker, camera, savedMainCameraState, portal,
                         null, null, false, views, subtreeLiveShaderCap
                     );
+                    portalFullNanos += System.nanoTime() - portalStartNanos;
                     if (irisViewsThisFrame
                         && (iris.consumeDidCompileNewPipeline()
                             || (!hasCachedIrisPipeline && views.size() > prevViewsSize))) {
@@ -1518,6 +1539,9 @@ public class PortalViewRenderer {
         // Compute target dimensions before recursing into nested children; defer Iris target acquisition
         // until after nested children finish so nested views never clobber pendingSlot / pendingNewTarget.
         final boolean irisView = irisViewsThisFrame;
+        if (frameCounter % 60 == 0) {
+            LOGGER.info("IPIRIS perView={} global={} portal={}", irisView, irisViewsThisFrame, portal.getUUID());
+        }
         final int targetWidth = irisView
             ? PortalViewIrisPolicy.scaledDimension(mainTarget.width, IPGlobal.shaderPortalResolutionScale)
             : mainTarget.width;
