@@ -52,6 +52,32 @@ public class TeleportationUtil {
     private static final double[] EXIT_SIDE_STEPS = {0.75, -0.75, 1.5, -1.5};
     private static final double EXIT_UP_STEP = 1.2;
 
+    private static final org.slf4j.Logger IPEXIT_LOGGER =
+        org.slf4j.LoggerFactory.getLogger("IPEXIT");
+
+    /**
+     * The direction an entity has to leave the destination portal to.
+     * <p>
+     * It is the destination content side, the side the dynamic teleportation code keeps the camera on
+     * ({@link #checkDynamicTeleportation}). The entity's own direction is only a last resort: a still, falling
+     * or slowly moving entity gives a tiny or downward vector, and its sign is then noise. Leaving on the wrong
+     * side puts the entity inside the destination portal, so the next tick sends it back and the two portals
+     * throw it from one dimension to the other.
+     */
+    private static Vec3 getExitOutDirection(Portal portal, Vec3 exitDirection) {
+        Vec3 out = portal.getContentDirection();
+        if (out.lengthSqr() < 1.0E-6) {
+            out = exitDirection;
+        }
+        if (out.lengthSqr() < 1.0E-6) {
+            out = portal.getNormal();
+        }
+        if (out.lengthSqr() < 1.0E-6) {
+            return Vec3.ZERO;
+        }
+        return out.normalize();
+    }
+
     /**
      * Where an entity must stand after going through a portal.
      * <p>
@@ -75,18 +101,14 @@ public class TeleportationUtil {
         double minDistance,
         @Nullable net.minecraft.world.level.Level destWorld
     ) {
-        Vec3 dir = exitDirection.lengthSqr() < 1.0E-8 ? Vec3.ZERO : exitDirection.normalize();
+        Vec3 dir = getExitOutDirection(portal, exitDirection);
         if (dir.lengthSqr() < 0.5) {
-            // no usable direction: still leave the plane, away from the destination portal's own content side
-            dir = portal.getContentDirection().scale(-1);
-            if (dir.lengthSqr() < 1.0E-6) {
-                return mappedEyePos;
-            }
-            dir = dir.normalize();
+            return mappedEyePos;
         }
 
         Vec3 side = dir.cross(new Vec3(0, 1, 0));
         if (side.lengthSqr() < 1.0E-6) {
+            // vertical destination plane normal: take any horizontal axis of the opening
             side = new Vec3(1, 0, 0);
         }
         side = side.normalize();
@@ -94,21 +116,30 @@ public class TeleportationUtil {
         for (double step : EXIT_FORWARD_STEPS) {
             Vec3 candidate = mappedEyePos.add(dir.scale(minDistance + step));
             if (isExitPosFree(candidate, mappedEyePos, boxAtMappedPos, destWorld)) {
-                return candidate;
+                return logChosen(portal, mappedEyePos, dir, candidate, minDistance);
             }
         }
         for (double offset : EXIT_SIDE_STEPS) {
             Vec3 candidate = mappedEyePos.add(dir.scale(minDistance)).add(side.scale(offset));
             if (isExitPosFree(candidate, mappedEyePos, boxAtMappedPos, destWorld)) {
-                return candidate;
+                return logChosen(portal, mappedEyePos, dir, candidate, minDistance);
             }
         }
         Vec3 above = mappedEyePos.add(dir.scale(minDistance)).add(0, EXIT_UP_STEP, 0);
         if (isExitPosFree(above, mappedEyePos, boxAtMappedPos, destWorld)) {
-            return above;
+            return logChosen(portal, mappedEyePos, dir, above, minDistance);
         }
         // everything is taken: the plain pushed-out position is still better than the plane itself
-        return mappedEyePos.add(dir.scale(minDistance));
+        return logChosen(portal, mappedEyePos, dir, mappedEyePos.add(dir.scale(minDistance)), minDistance);
+    }
+
+    private static Vec3 logChosen(Portal portal, Vec3 mappedEyePos, Vec3 dir, Vec3 chosen, double minDistance) {
+        IPEXIT_LOGGER.info(
+            "IPEXIT portal={} dim={} mapped={} outDir={} minDist={} chosen={} planeDist={}",
+            portal.getUUID(), portal.getDestDim().identifier(), mappedEyePos, dir, minDistance, chosen,
+            String.format("%.3f", chosen.subtract(mappedEyePos).dot(dir))
+        );
+        return chosen;
     }
 
     private static boolean isExitPosFree(
@@ -120,7 +151,12 @@ public class TeleportationUtil {
         }
         net.minecraft.world.phys.AABB moved = boxAtMappedPos.move(candidateEyePos.subtract(mappedEyePos));
         net.minecraft.core.BlockPos center = net.minecraft.core.BlockPos.containing(moved.getCenter());
-        if (!destWorld.hasChunkAt(center)) {
+        boolean loaded = destWorld.hasChunkAt(center);
+        IPEXIT_LOGGER.info(
+            "IPEXIT step dim={} center={} loaded={} candidate={}",
+            destWorld.dimension().identifier(), center, loaded, candidateEyePos
+        );
+        if (!loaded) {
             // the chunk is not loaded, so nothing can be said: take this position instead of searching blindly
             return true;
         }

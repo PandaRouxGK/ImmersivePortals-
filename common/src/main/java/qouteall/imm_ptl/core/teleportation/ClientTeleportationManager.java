@@ -363,6 +363,11 @@ public class ClientTeleportationManager {
                 newThisTickEyePos = pushed;
                 newLastTickEyePos = newLastTickEyePos.add(shift);
             }
+            LOGGER.info(
+                "IPEXIT client portal={} dim={} before={} mapped={} exit={} shift={}",
+                portal.getUUID(), toDimension.identifier(), thisTickEyePos,
+                teleportation.newThisTickEyePos(), newThisTickEyePos, shift
+            );
         }
         
         ClientLevel fromWorld = client.level;
