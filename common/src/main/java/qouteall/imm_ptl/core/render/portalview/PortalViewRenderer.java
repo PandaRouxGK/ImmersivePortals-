@@ -75,6 +75,8 @@ import java.util.OptionalDouble;
  * the destination view is clipped by an oblique near plane ({@link ObliqueProjection}).
  */
 public class PortalViewRenderer {
+    private static int renderedViews = 0;
+    private static int reusedViews = 0;
     // nanoseconds spent rendering destination views since the last log line (measurement instrument)
     private static long viewRenderNanos = 0;
     private static final Logger LOGGER = LoggerFactory.getLogger(PortalViewRenderer.class);
