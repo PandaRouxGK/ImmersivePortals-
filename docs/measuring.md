@@ -80,3 +80,74 @@ the comparison, only `viewMsPerFrame` can.
 Verdict: the cache is not proven, so it is removed (commit reverting
 452bd885). The same measurement on the small 2x3 portal seen from 6 blocks had
 given 0.4 to 0.7 ms per frame, which is too small to compare.
+
+## Test result: a crossing keeps the dimension (fixed in b19c7183)
+
+Reported defect: a player walks through a portal, sees the other dimension, and
+then comes back to the first one without touching anything.
+
+Cause, found in the log of the report:
+
+- The client crossed on its own, then pushed its exit point (`shift=pushed`)
+  while the server computed `shift=0` for the same crossing.
+- A vanilla teleport was still pending. It answered `has awaiting teleport` and
+  sent a position packet tagged with the dimension the player had just left, so
+  the client obeyed it and went back.
+
+Fix, commit `b19c7183` on `port/26.4`:
+
+- The client sends its exact exit point, and the server uses it (up to
+  `MAX_CLIENT_EXIT_DEVIATION = 3.0` blocks of difference).
+- A valid crossing cancels the pending vanilla teleport.
+- The client ignores a position packet from another dimension for 20 ticks after
+  its own crossing (`EXIT_WINDOW_TICKS`).
+
+Test, with the final jar only (md5 `7f18115c28257e409e864817abb9d09f`, commit
+`b19c7183`), in a copy of the test world rebuilt at the geometry of the report:
+Overworld `(216.0, 69.5, -255.5)` to Nether `(26.0, 79.5, -35.5)`, north and
+south facing, both sides opened up:
+
+| what | result |
+|---|---|
+| round trips on foot, on the portal block | 22 of 22 |
+| crossings in the log | 52 (`IPEXIT player` 52) |
+| `IPEXIT server exit` | 52, all `source=client delta=0.000` |
+| `stuck=true` | 0 |
+| `has awaiting teleport` | 0 |
+| `IPEXIT ignore stale position packet` | 0 |
+| `Loading terrain` | 0 (no loading screen on any crossing) |
+| `Client Changed Dimension` | 55 = 52 crossings + 3 `/portal tp` of the test setup |
+
+Three checks of the report in the same world:
+
+- the view: the nether room is visible through the obsidian frame of the
+  overworld side;
+- an arrow summoned in the overworld at `(216, 70, -253)` is found in the nether
+  at `(26.0, 77.05, -38.66)`, on the floor;
+- a zombie summoned in the overworld at `(216, 67, -253.6)` is found in the
+  nether at `(24.76, 77.0, -40.22)` with `OnGround: 1b`.
+
+The `stuck=true` path was proven with the same jar in the world `ip-perf`:
+4 crossings with `IPEXIT player ... stuck=true reason=solid-blocks` followed by
+`IPEXIT server exit ... source=client delta=0.263` and `delta=0.048`. It could not
+happen at the coordinates of the report: there the exit point always falls
+inside the opening of the portal, and a solid block in that cell refuses the
+crossing before the exit search runs (`NO CROSS`, no `IPEXIT` line).
+
+**Not tested: the real save.** The world of the report (`saves/IP`) is on a
+Windows PC and is absent from this machine. No save here has a world named `IP`,
+none has the region `r.6.-8.mca` around `216 -255`, and the player UUID
+`5db13137-99f6-4f86-ab97-2438a005987b` appears only in
+`create-tabs-test/saves/CreateTabsTest`, which has no chunk at that place. The
+result above comes from a rebuild of the geometry, not from his file.
+
+To replay it if the defect comes back:
+
+1. Copy the `saves/IP` folder into a Fabric instance with the final jar, on a
+   port that is not in use.
+2. Run `IP_PRESET=report python3 tools/ipdrive.py 20` (script in `tools/` at the
+   root of the project, outside this repository). It walks the round trips on
+   foot, repositions with `/portal tp` and prints `crossed` or `NO CROSS` for
+   each leg.
+3. Count the lines of the crossing in `logs/latest.log`:
+   `grep -c 'IPEXIT server exit'` and `grep -c 'stuck=true'`.
