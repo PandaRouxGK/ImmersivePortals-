@@ -99,9 +99,21 @@ public class ServerTeleportationManager {
         manageGlobalPortalTeleportation();
     }
     
+    // measurement instrument, off unless the jvm argument asks for it
+    private static final boolean ENT_LOG = Boolean.getBoolean("ip.entlog");
+    
+    private static void entLog(String format, Object... args) {
+        if (ENT_LOG) {
+            LOGGER.info("IPENT " + format, args);
+        }
+    }
+    
     public static boolean shouldEntityTeleport(Portal portal, Entity entity) {
         if (entity.level() != portal.level()) {return false;}
-        if (!portal.canTeleportEntity(entity)) {return false;}
+        if (!portal.canTeleportEntity(entity)) {
+            entLog("cannot teleport entity {} by portal {}", entity, portal.getUUID());
+            return false;
+        }
         Vec3 lastEyePos = entity.getEyePosition(0);
         Vec3 nextEyePos = entity.getEyePosition(1);
         
@@ -110,6 +122,13 @@ public class ServerTeleportationManager {
         }
         
         boolean movedThroughPortal = portal.isMovedThroughPortal(lastEyePos, nextEyePos);
+        if (!movedThroughPortal && entity instanceof net.minecraft.world.entity.LivingEntity) {
+            entLog(
+                "living {} not moved through portal: lastEye={} nextEye={} portal={} dist={}",
+                entity, lastEyePos, nextEyePos, portal.getUUID(),
+                portal.getDistanceToNearestPointInPortal(nextEyePos)
+            );
+        }
         return movedThroughPortal;
     }
     
@@ -121,15 +140,19 @@ public class ServerTeleportationManager {
             return;
         }
         if (entity.getVehicle() != null || doesEntityClusterContainPlayer(entity)) {
+            entLog("{} skipped: vehicle or player cluster", entity);
             return;
         }
         if (entity.isRemoved()) {
+            entLog("{} skipped: removed", entity);
             return;
         }
         if (!entity.canTeleport(entity.level(), portal.getDestinationWorld())) {
+            entLog("{} skipped: cannot teleport to destination", entity);
             return;
         }
         if (isJustTeleported(entity, 1)) {
+            entLog("{} skipped: just teleported", entity);
             return;
         }
         //a new born entity may have last tick pos 0 0 0
@@ -140,8 +163,10 @@ public class ServerTeleportationManager {
         
         double motion = McHelper.lastTickPosOf(entity).distanceToSqr(entity.position());
         if (motion > 20) {
+            entLog("{} skipped: motion too big {}", entity, motion);
             return;
         }
+        entLog("{} accepted for teleportation by portal {}", entity, portal.getUUID());
         ServerTaskList.of(portal.level().getServer()).addTask(() -> {
             try {
                 teleportRegularEntity(entity, portal);
@@ -542,6 +567,8 @@ public class ServerTeleportationManager {
             LOGGER.error("Cannot teleport {} from {} through {}", entity, entity.level().dimension(), portal);
             return;
         }
+        
+        entLog("teleportRegularEntity start {} advanced={}", entity, !entity.getDeltaMovement().equals(Vec3.ZERO));
         
         if (portal.getDistanceToNearestPointInPortal(entity.getEyePosition()) > 5) {
             LOGGER.error("Entity is too far to teleport {} {}", entity, portal);
