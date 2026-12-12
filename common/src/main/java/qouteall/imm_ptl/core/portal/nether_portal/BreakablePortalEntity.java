@@ -20,6 +20,7 @@ import net.minecraft.world.phys.AABB;
 import org.apache.commons.lang3.Validate;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
+import qouteall.imm_ptl.core.IPGlobal;
 import qouteall.imm_ptl.core.McHelper;
 import qouteall.imm_ptl.core.mc_utils.ServerTaskList;
 import qouteall.imm_ptl.core.portal.Portal;
@@ -292,8 +293,23 @@ public abstract class BreakablePortalEntity extends Portal {
         }
         
         List<BreakablePortalEntity> revs = findReversePortals(this);
-        if (revs.size() == 1) {
-            BreakablePortalEntity reversePortal = revs.get(0);
+        
+        // An intrinsic nether portal is bi-faced: two entities share the same position on each side, one facing each
+        // way (see PortalGenInfo#generateBiWayBiFacedPortal). They are one portal, not two, so count the flipped pair
+        // once. Counting entities made every generated nether portal fail this check and break itself right after it
+        // was lit ("Break portal because of abnormal pairing").
+        List<BreakablePortalEntity> distinctRevs = new java.util.ArrayList<>(revs.size());
+        for (BreakablePortalEntity rev : revs) {
+            boolean isFlippedDuplicate = distinctRevs.stream().anyMatch(
+                existing -> isFlippedCounterpart(existing, rev)
+            );
+            if (!isFlippedDuplicate) {
+                distinctRevs.add(rev);
+            }
+        }
+        
+        if (distinctRevs.size() == 1) {
+            BreakablePortalEntity reversePortal = distinctRevs.get(0);
             if (reversePortal.getDestPos().distanceToSqr(getOriginPos()) > 1) {
                 return false;
             }
@@ -301,13 +317,25 @@ public abstract class BreakablePortalEntity extends Portal {
                 return true;
             }
         }
-        else if (revs.size() > 1) {
+        else if (distinctRevs.size() > 1) {
+            if (IPGlobal.enableWarning) {
+                LOGGER.warn("Portal {} has {} reverse portals", this, distinctRevs.size());
+            }
             return false;
         }
         else {
 //            limitedLogger.err("Missing Reverse Portal " + this);
             return true;
         }
+    }
+    
+    // Two entities that sit on the same spot on both sides and face opposite ways are the two faces of one bi-faced
+    // portal, not two separate portals.
+    private static boolean isFlippedCounterpart(BreakablePortalEntity a, BreakablePortalEntity b) {
+        return a.getOriginPos().distanceToSqr(b.getOriginPos()) < 1
+            && a.getDestPos().distanceToSqr(b.getDestPos()) < 1
+            && a.getNormal().dot(b.getNormal()) < -0.9
+            && a.getContentDirection().dot(b.getContentDirection()) < -0.9;
     }
     
     public void markShouldBreak() {
