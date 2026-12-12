@@ -701,10 +701,15 @@ public class ServerTeleportationManager {
         }
         
         Vec3 mappedEyePos = portal.transformPoint(collidingPoint);
+        // a mob that only falls gives a downward "exit direction", which walks the exit search
+        // straight into the ground below. Leave the plane instead, as a still player does.
+        Vec3 exitDirLocal = Math.abs(deltaMovement.y) > deltaMovement.length() * 0.5
+            ? Vec3.ZERO
+            : deltaMovement;
         return TeleportationUtil.getExitEyePos(
             portal,
             mappedEyePos,
-            portal.transformLocalVecNonScale(deltaMovement),
+            portal.transformLocalVecNonScale(exitDirLocal),
             entity.getBoundingBox().move(mappedEyePos.subtract(eyePosThisTick)),
             Math.max(0.35, entity.getBbWidth() * 0.5 + 0.25),
             entity.level().getServer() == null ? null : entity.level().getServer().getLevel(portal.getDestDim())
