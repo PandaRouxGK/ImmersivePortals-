@@ -66,6 +66,11 @@ public class ServerTeleportationManager {
      * teleport it started.
      */
     private static final String REASON_AWAITING_TELEPORT = "has awaiting teleport";
+
+    /**
+     * Reason used when the player is still inside the zone of the portal he just crossed.
+     */
+    private static final String REASON_ARRIVAL_LOCK = "arrival lock";
     
     private final Set<Entity> teleportingEntities = new HashSet<>();
     private final WeakHashMap<Entity, Long> lastTeleportGameTime = new WeakHashMap<>();
@@ -118,6 +123,10 @@ public class ServerTeleportationManager {
         if (entity.level() != portal.level()) {return false;}
         if (!portal.canTeleportEntity(entity)) {
             entLog("cannot teleport entity {} by portal {}", entity, portal.getUUID());
+            return false;
+        }
+        if (PortalTeleportLock.isLocked(entity)) {
+            entLog("{} skipped: arrival lock {}", entity, PortalTeleportLock.describe(entity));
             return false;
         }
         Vec3 lastEyePos = entity.getEyePosition(0);
@@ -210,6 +219,16 @@ public class ServerTeleportationManager {
             LOGGER.error("Trying to teleport a removed player {}", player);
             return "player is removed";
         }
+        
+        // the player stands in the portal he just crossed, or he is still inside the arrival zone: a new
+        // crossing must wait until he leaves it
+        if (PortalTeleportLock.isLocked(player)) {
+            REJECTION_LOGGER.lErr(
+                LOGGER, "Player {} teleport request ignored, arrival lock {}",
+                player, PortalTeleportLock.describe(player)
+            );
+            return REASON_ARRIVAL_LOCK;
+        }
 
         Portal portal = findPortal(player.level().getServer(), dimensionBefore, portalId);
 
@@ -251,6 +270,8 @@ public class ServerTeleportationManager {
             
             teleportPlayer(player, dimensionTo, newEyePos);
             
+            PortalTeleportLock.arm(player, dimensionTo);
+            
             portal.onEntityTeleportedOnServer(player);
             
             ScaleUtils.onServerEntityTeleported(player, portal);
@@ -269,11 +290,11 @@ public class ServerTeleportationManager {
                 player, player.level().dimension().identifier(), player.position(),
                 portal, failReason
             );
-            // A teleport the server started is still waiting for the client to accept it. Sending the player
-            // back to the server position here moves him into the portal he just left, the client crosses it
-            // again, and the two sides throw him back and forth. Let the pending teleport land instead: the
-            // next position packet from the server, or from the client, reconciles the two sides.
-            if (!REASON_AWAITING_TELEPORT.equals(failReason)) {
+            // A teleport the server started is still waiting for the client to accept it, or the player is
+            // still inside the arrival zone. Sending him back to the server position then moves him into the
+            // portal he just left, the client crosses it again, and the two sides throw him back and forth.
+            // Let it settle instead: the next position packet from either side reconciles them.
+            if (!REASON_AWAITING_TELEPORT.equals(failReason) && !REASON_ARRIVAL_LOCK.equals(failReason)) {
                 resyncRejectedPlayer(player);
             }
         }
@@ -625,6 +646,9 @@ public class ServerTeleportationManager {
         
         McHelper.setEyePos(entity, newEyePos, newEyePos);
         McHelper.updateBoundingBox(entity);
+        
+        // do not send him back while he stands in the arrival zone (a mob may land in the doorway)
+        PortalTeleportLock.arm(entity, portal.getDestDim());
         
         // living entities do position interpolation
         // it may interpolate into unloaded chunks and stuck

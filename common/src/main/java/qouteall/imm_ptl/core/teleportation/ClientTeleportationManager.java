@@ -211,6 +211,12 @@ public class ClientTeleportationManager {
         LocalPlayer player = client.player;
         assert player != null;
         
+        // a player may stand in the middle of a portal: the crossing must not fire again until he leaves the
+        // arrival zone (see PortalTeleportLock)
+        if (PortalTeleportLock.isLocked(player)) {
+            return null;
+        }
+        
         Vec3 thisFrameEyePos = getPlayerEyePos(partialTicks);
         
         if (lastPlayerEyePos.distanceToSqr(thisFrameEyePos) > 1600) {
@@ -344,28 +350,24 @@ public class ClientTeleportationManager {
         Vec3 newThisTickEyePos = teleportation.newThisTickEyePos();
         Vec3 newLastTickEyePos = teleportation.newLastTickEyePos();
         
-        // leave the destination plane, same rule as the server, so the player does not land inside the
-        // destination portal and get sent back at once
+        // the player keeps the exact mapped position: he must be able to stand in the plane of a portal.
+        // Only a landing point inside solid blocks is pushed out.
         {
-            Vec3 exitDirection = portal.transformLocalVecNonScale(
-                player.getDeltaMovement().lengthSqr() > 1.0E-6
-                    ? player.getDeltaMovement()
-                    : thisTickEyePos.subtract(portal.getOriginPos())
-            );
-            Vec3 pushed = TeleportationUtil.getExitEyePos(
-                portal, newThisTickEyePos, exitDirection,
-                player.getBoundingBox().move(newThisTickEyePos.subtract(thisTickEyePos)),
+            Vec3 mapped = newThisTickEyePos;
+            Vec3 playerExit = TeleportationUtil.getPlayerExitEyePos(
+                portal, mapped,
+                player.getBoundingBox().move(mapped.subtract(thisTickEyePos)),
                 ClientWorldLoader.getOptionalWorld(portal.getDestDim())
             );
-            Vec3 shift = pushed.subtract(newThisTickEyePos);
+            Vec3 shift = playerExit.subtract(mapped);
             if (shift.lengthSqr() > 0) {
-                newThisTickEyePos = pushed;
+                newThisTickEyePos = playerExit;
                 newLastTickEyePos = newLastTickEyePos.add(shift);
             }
             LOGGER.info(
                 "IPEXIT client portal={} dim={} before={} mapped={} exit={} shift={}",
                 portal.getUUID(), toDimension.identifier(), thisTickEyePos,
-                teleportation.newThisTickEyePos(), newThisTickEyePos, shift
+                mapped, newThisTickEyePos, shift.length()
             );
         }
         
@@ -405,6 +407,9 @@ public class ClientTeleportationManager {
         PortalCollisionHandler.updateCollidingPortalAfterTeleportation(
             player, newThisTickEyePos, newLastTickEyePos, RenderStates.getPartialTick()
         );
+        
+        // block a new crossing while he stays in the arrival zone (he may stand in the portal)
+        PortalTeleportLock.arm(player, toDimension);
         
         McHelper.adjustVehicle(player);
         

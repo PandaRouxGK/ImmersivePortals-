@@ -1,5 +1,6 @@
 package qouteall.imm_ptl.core.collision;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.util.profiling.Profiler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -265,6 +266,19 @@ public class PortalCollisionHandler {
     }
     
     private static Vec3 handleOtherSideChunkNotLoaded(Entity entity, Vec3 attemptedMove, Portal collidingPortal, AABB originalBoundingBox) {
+        // a player kept out of a portal by an unloaded destination chunk: say it, once per second at most
+        if (entity instanceof Player && entity.tickCount % 20 == 0) {
+            Level destinationWorld = collidingPortal.getDestWorld();
+            BlockPos center = BlockPos.containing(
+                CollisionHelper.transformBox(collidingPortal, originalBoundingBox).getCenter()
+            );
+            IPARROW_LOGGER.info(
+                "IPPUSH side={} portal={} dest={} center={} chunkLoaded={} eye={}",
+                entity.level().isClientSide() ? "client" : "server",
+                collidingPortal.getUUID(), destinationWorld.dimension().identifier(), center,
+                destinationWorld.hasChunkAt(center), entity.getEyePosition()
+            );
+        }
         if (entity instanceof Player && entity.level().isClientSide()) {
             CollisionHelper.informClientStagnant();
         }

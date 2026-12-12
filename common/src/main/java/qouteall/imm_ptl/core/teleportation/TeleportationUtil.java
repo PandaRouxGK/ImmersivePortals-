@@ -164,6 +164,35 @@ public class TeleportationUtil {
     }
 
     /**
+     * Where a player must stand after going through a portal: the exact mapped position, no push.
+     * <p>
+     * A player must be able to stand in the middle of a portal, half on each side, and still see the other side
+     * through it. Leaving the plane is no longer needed to stop the crossing from being detected again: that is
+     * the job of {@link PortalTeleportLock}. The one exception is a landing point inside solid blocks, where a
+     * player would be stuck; he is pushed out then, and the log says why.
+     */
+    public static Vec3 getPlayerExitEyePos(
+        Portal portal,
+        Vec3 mappedEyePos,
+        net.minecraft.world.phys.AABB boxAtMappedPos,
+        @Nullable net.minecraft.world.level.Level destWorld
+    ) {
+        if (destWorld == null || destWorld.noCollision(boxAtMappedPos)) {
+            IPEXIT_LOGGER.info(
+                "IPEXIT player portal={} dim={} mapped={} shift=0.000 stuck=false",
+                portal.getUUID(), portal.getDestDim().identifier(), mappedEyePos
+            );
+            return mappedEyePos;
+        }
+
+        IPEXIT_LOGGER.info(
+            "IPEXIT player portal={} dim={} mapped={} shift=pushed stuck=true reason=solid-blocks",
+            portal.getUUID(), portal.getDestDim().identifier(), mappedEyePos
+        );
+        return getExitEyePos(portal, mappedEyePos, Vec3.ZERO, boxAtMappedPos, destWorld);
+    }
+
+    /**
      * @return true when the entity box at {@code candidateEyePos} clears the blocks of the destination world
      */
     private static boolean tryCandidate(
