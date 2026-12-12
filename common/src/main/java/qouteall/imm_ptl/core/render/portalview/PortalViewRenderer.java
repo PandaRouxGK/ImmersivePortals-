@@ -122,6 +122,8 @@ public class PortalViewRenderer {
     private static long lastFpsLogNanos = 0;
     // nanoseconds spent rendering destination views since the last log line (measurement instrument)
     private static long viewRenderNanos = 0;
+    private static int renderedViews = 0;
+    private static int reusedViews = 0;
 
     private static void logFps() {
         long now = System.nanoTime();
@@ -134,11 +136,12 @@ public class PortalViewRenderer {
         viewRenderNanos = 0;
         double frames = fps * 0.5;
         LOGGER.info(
-            "IPFPS {} frameTimeMs={} viewMs={} viewMsPerFrame={} cache={} views={}",
+            "IPFPS {} frameTimeMs={} viewMs={} viewMsPerFrame={} cache={} views={} irisView={} viewDepth={} renderedViews={} reusedViews={} viewMsPerRenderedFrame={}",
             fps, fps <= 0 ? "?" : String.format("%.3f", 1000.0 / fps),
             String.format("%.3f", viewNanos / 1.0E6),
             String.format("%.3f", frames <= 0 ? -1.0 : viewNanos / 1.0E6 / frames),
-            VIEW_CACHE_ENABLED, views.size()
+            VIEW_CACHE_ENABLED, views.size(), irisViewsThisFrame, viewDepth, renderedViews, reusedViews,
+            String.format("%.3f", renderedViews <= 0 ? -1.0 : viewNanos / 1.0E6 / renderedViews)
         );
     }
 
@@ -1152,6 +1155,7 @@ public class PortalViewRenderer {
             return false;
         }
         cached.lastFrame = frameCounter;
+        reusedViews++;
         PortalView view = new PortalView(portal, cached.target);
         // the target belongs to the cache, it is not returned to the pool at the end of the frame
         view.persistentTarget = true;
@@ -2140,6 +2144,7 @@ public class PortalViewRenderer {
                 qouteall.imm_ptl.core.compat.sodium_compatibility.SodiumCompat
                     .invalidateTerrainGraph(destRenderer);
             }
+            renderedViews++;
             destExtractor.extract(deltaTracker, camera, partialTick);
 
             // Portal views must not consume/fire the player's spawn-chunk loading callback
