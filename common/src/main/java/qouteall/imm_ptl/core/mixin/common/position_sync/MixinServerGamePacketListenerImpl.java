@@ -93,6 +93,26 @@ public abstract class MixinServerGamePacketListenerImpl implements IEServerPlayN
     @Unique
     private static final CountDownInt LOG_LIMIT = new CountDownInt(20);
     
+    /**
+     * Logs every position packet this listener sends (off unless the jvm argument asks for it). A packet
+     * the server sends while the client has already crossed is what used to pull the player back, so it
+     * is worth seeing who sent it.
+     */
+    @Unique
+    private static final boolean POSITION_SEND_LOG = Boolean.getBoolean("ip.poslog");
+    
+    @Unique
+    private static String caller() {
+        StackTraceElement[] stack = new Throwable().getStackTrace();
+        StringBuilder sb = new StringBuilder();
+        // first frames are this mixin and vanilla teleport, the caller is just after
+        for (int i = 2; i < Math.min(stack.length, 7); i++) {
+            sb.append(' ').append(stack[i].getClassName())
+                .append('.').append(stack[i].getMethodName());
+        }
+        return sb.toString();
+    }
+    
     @Unique
     private int ip_wrongMovePacketCount = 0;
     
@@ -206,6 +226,14 @@ public abstract class MixinServerGamePacketListenerImpl implements IEServerPlayN
         }
         
         this.ip_dimOfAwaitingPosition = player.level().dimension();
+        
+        if (POSITION_SEND_LOG) {
+            LOGGER.info(
+                "IPPOS send dim={} dest={} playerPos={} awaitingId={} awaitPos={} from={}",
+                player.level().dimension().identifier(), destination.position(), player.position(),
+                this.awaitingTeleport, this.awaitingPositionFromClient, caller()
+            );
+        }
         
         // vanilla increments awaitingTeleport before sending the packet
         int nextId = (this.awaitingTeleport + 1 == Integer.MAX_VALUE)
@@ -338,5 +366,25 @@ public abstract class MixinServerGamePacketListenerImpl implements IEServerPlayN
     @Override
     public boolean ip_hasAwaitingTeleport() {
         return awaitingPositionFromClient != null;
+    }
+    
+    @Override
+    public void ip_cancelPendingTeleport() {
+        if (awaitingPositionFromClient == null) {
+            return;
+        }
+        
+        awaitingPositionFromClient = null;
+        // the packet may already be in flight; with a new id the acknowledgement the client sends for
+        // it no longer matches, and vanilla ignores it instead of snapping the player to the old spot
+        if (++awaitingTeleport == Integer.MAX_VALUE) {
+            awaitingTeleport = 0;
+        }
+        ip_dimOfAwaitingPosition = null;
+        
+        LOGGER.info(
+            "IPEXIT cancelled pending vanilla teleport player={} pos={} dim={}",
+            player, player.position(), player.level().dimension().identifier()
+        );
     }
 }

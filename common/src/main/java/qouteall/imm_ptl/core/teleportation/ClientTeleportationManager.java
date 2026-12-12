@@ -62,6 +62,18 @@ public class ClientTeleportationManager {
     
     public static long tickTimeForTeleportation = 0;
     private static long lastTeleportGameTime = 0;
+    private static boolean lastTeleportWasCrossDimension = false;
+    
+    /**
+     * Ticks during which a position packet from the server must not undo the crossing that was just
+     * made on this side.
+     * <p>
+     * The client crosses the portal by itself, then tells the server. A correction the server had
+     * already sent (its own position, in the dimension the player just left) can arrive in between and
+     * would put the player back: he crosses and the dimension does not change. Vanilla resends such a
+     * pending teleport every 20 ticks, so the window is 20 ticks and the client obeys again after it.
+     */
+    private static final long EXIT_WINDOW_TICKS = 20;
     private static long teleportTickTimeLimit = 0;
     
     private static Vec3 lastPlayerEyePos = null;
@@ -84,6 +96,7 @@ public class ClientTeleportationManager {
         
         IPCGlobal.CLIENT_CLEANUP_EVENT.register(() -> {
             lastPlayerEyePos = null;
+            lastTeleportWasCrossDimension = false;
 //            disableTeleportFor(2);
         });
     }
@@ -396,10 +409,14 @@ public class ClientTeleportationManager {
         
         ScaleUtils.onClientPlayerTeleported(portal);
         
+        lastTeleportWasCrossDimension = fromDimension != toDimension;
+        
+        // the server must place the player where this side already put him, otherwise it corrects him
         player.connection.send(IPPlatform.get().createC2SPacket(
             new ImmPtlNetworking.TeleportPacket(
                 PortalAPI.clientDimKeyToInt(fromDimension),
                 thisTickEyePos,
+                newThisTickEyePos,
                 portal.getUUID()
             )
         ));
@@ -457,6 +474,15 @@ public class ClientTeleportationManager {
         MyGameRenderer.vanillaTerrainSetupOverride = 1;
     }
     
+    
+    /**
+     * @return true while a position packet that describes the state from before the last crossing must
+     * not move the player (see {@link #EXIT_WINDOW_TICKS})
+     */
+    public static boolean isInTeleportExitWindow() {
+        return lastTeleportWasCrossDimension
+            && (tickTimeForTeleportation - lastTeleportGameTime) <= EXIT_WINDOW_TICKS;
+    }
     
     public static boolean isTeleportingFrequently() {
         return (tickTimeForTeleportation - lastTeleportGameTime <= 100) ||

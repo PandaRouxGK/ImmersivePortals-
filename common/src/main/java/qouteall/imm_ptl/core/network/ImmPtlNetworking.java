@@ -39,8 +39,13 @@ public class ImmPtlNetworking {
     private static final Logger LOGGER = LogUtils.getLogger();
     
     // client to server
+    //
+    // exitEyePos is the point the client has already put itself on, after its own exit search (see
+    // TeleportationUtil.getPlayerExitEyePos). The server uses it as the landing point, so the two sides
+    // do not disagree on where the player is after a crossing. That disagreement used to make the server
+    // send a position correction in the old dimension, which pulled the client back.
     public static record TeleportPacket(
-        int dimensionId, Vec3 eyePosBeforeTeleportation, UUID portalId
+        int dimensionId, Vec3 eyePosBeforeTeleportation, Vec3 exitEyePos, UUID portalId
     ) implements CustomPacketPayload {
         public static final CustomPacketPayload.Type<TeleportPacket> TYPE =
             new CustomPacketPayload.Type<>(
@@ -58,8 +63,11 @@ public class ImmPtlNetworking {
                 buf.readDouble(),
                 buf.readDouble()
             );
+            Vec3 exitPos = new Vec3(
+                buf.readDouble(), buf.readDouble(), buf.readDouble()
+            );
             UUID portalId = buf.readUUID();
-            return new TeleportPacket(dimId, pos, portalId);
+            return new TeleportPacket(dimId, pos, exitPos, portalId);
         }
         
         public void write(FriendlyByteBuf buf) {
@@ -67,6 +75,9 @@ public class ImmPtlNetworking {
             buf.writeDouble(eyePosBeforeTeleportation.x);
             buf.writeDouble(eyePosBeforeTeleportation.y);
             buf.writeDouble(eyePosBeforeTeleportation.z);
+            buf.writeDouble(exitEyePos.x);
+            buf.writeDouble(exitEyePos.y);
+            buf.writeDouble(exitEyePos.z);
             buf.writeUUID(portalId);
         }
         
@@ -83,7 +94,7 @@ public class ImmPtlNetworking {
             }
 
             ServerTeleportationManager.of(server).onPlayerTeleportedInClient(
-                player, dim, eyePosBeforeTeleportation, portalId
+                player, dim, eyePosBeforeTeleportation, exitEyePos, portalId
             );
         }
         

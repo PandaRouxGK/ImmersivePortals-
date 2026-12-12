@@ -18,6 +18,7 @@ import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.apache.commons.lang3.Validate;
 import org.jetbrains.annotations.Nullable;
@@ -209,10 +210,20 @@ public class ServerTeleportationManager {
      * Handles a client portal teleport request.
      * @return null if the player was teleported, otherwise the reason for rejecting the request
      */
+    /**
+     * How far the exit point sent by the client may differ from the point the server maps the crossing
+     * to. The client only moves its exit to leave solid blocks, so a bigger difference is not believed.
+     */
+    private static final double MAX_CLIENT_EXIT_DEVIATION = 3.0;
+    
+    /**
+     * @param clientExitEyePos the point the client has already put the player on for this crossing
+     */
     public @Nullable String onPlayerTeleportedInClient(
         ServerPlayer player,
         ResourceKey<Level> dimensionBefore,
         Vec3 eyePosBeforeTeleportation,
+        Vec3 clientExitEyePos,
         UUID portalId
     ) {
         if (player.getRemovalReason() != null) {
@@ -246,26 +257,32 @@ public class ServerTeleportationManager {
         
         Vec3 oldFeetPos = eyePosBeforeTeleportation.subtract(McHelper.getEyeOffset(player));
         
+        boolean hasPendingTeleport = ((IEServerPlayNetworkHandler) player.connection).ip_hasAwaitingTeleport();
+        
         String failReason = validatePlayerTeleportationAndGetReason(
-            player, dimensionBefore, oldFeetPos, portal
+            player, dimensionBefore, oldFeetPos, portal, hasPendingTeleport
         );
         if (failReason == null) {
             if (isTeleporting(player)) {
                 LOGGER.info("{} is teleporting frequently", player);
             }
             
+            if (hasPendingTeleport) {
+                // the request is valid and was made after the server sent its own teleport: the crossing
+                // wins, and the pending packet must not pull the player back
+                ((IEServerPlayNetworkHandler) player.connection).ip_cancelPendingTeleport();
+            }
+            
             notifyChasersForPlayer(player, portal);
             
             ResourceKey<Level> dimensionTo = portal.getDestDim();
             Vec3 mappedEyePos = portal.transformPoint(eyePosBeforeTeleportation);
-            // same rule as the client: the exact mapped position, no floor at the half width. The server used
-            // to push the player to minPlaneDist just after the client had placed him on the plane, which is
-            // the jump he felt on every crossing.
-            Vec3 newEyePos = TeleportationUtil.getPlayerExitEyePos(
-                portal,
-                mappedEyePos,
-                player.getBoundingBox().move(mappedEyePos.subtract(eyePosBeforeTeleportation)),
-                player.level().getServer() == null ? null : player.level().getServer().getLevel(dimensionTo)
+            ServerLevel destLevel = player.level().getServer() == null
+                ? null : player.level().getServer().getLevel(dimensionTo);
+            // the client has already moved itself, so the server takes its landing point. Computing the
+            // exit separately here made the two sides disagree and the server correct the client.
+            Vec3 newEyePos = chooseCrossingExit(
+                player, portal, mappedEyePos, eyePosBeforeTeleportation, clientExitEyePos, destLevel
             );
             
             recordLastPosition(player, dimensionBefore, oldFeetPos);
@@ -316,6 +333,48 @@ public class ServerTeleportationManager {
         }
     }
 
+    /**
+     * The landing point of a player crossing: the point the client used when the server can stand there,
+     * otherwise the point this side computes.
+     */
+    private static Vec3 chooseCrossingExit(
+        ServerPlayer player,
+        Portal portal,
+        Vec3 mappedEyePos,
+        Vec3 eyePosBeforeTeleportation,
+        @Nullable Vec3 clientExitEyePos,
+        @Nullable ServerLevel destLevel
+    ) {
+        boolean clientExitUsable = clientExitEyePos != null
+            && Double.isFinite(clientExitEyePos.x) && Double.isFinite(clientExitEyePos.y)
+            && Double.isFinite(clientExitEyePos.z)
+            && clientExitEyePos.distanceToSqr(mappedEyePos)
+            <= MAX_CLIENT_EXIT_DEVIATION * MAX_CLIENT_EXIT_DEVIATION;
+        
+        if (clientExitUsable && destLevel != null) {
+            AABB clientBox = player.getBoundingBox()
+                .move(clientExitEyePos.subtract(eyePosBeforeTeleportation));
+            if (destLevel.noCollision(clientBox)) {
+                LOGGER.info(
+                    "IPEXIT server exit portal={} dim={} mapped={} chosen={} source=client delta={}",
+                    portal.getUUID(), portal.getDestDim().identifier(), mappedEyePos, clientExitEyePos,
+                    String.format("%.3f", clientExitEyePos.distanceTo(mappedEyePos))
+                );
+                return clientExitEyePos;
+            }
+        }
+        
+        AABB mappedBox = player.getBoundingBox()
+            .move(mappedEyePos.subtract(eyePosBeforeTeleportation));
+        Vec3 computed = TeleportationUtil.getPlayerExitEyePos(portal, mappedEyePos, mappedBox, destLevel);
+        LOGGER.info(
+            "IPEXIT server exit portal={} dim={} mapped={} chosen={} source=server delta={}",
+            portal.getUUID(), portal.getDestDim().identifier(), mappedEyePos, computed,
+            String.format("%.3f", computed.distanceTo(mappedEyePos))
+        );
+        return computed;
+    }
+    
     private static void resyncRejectedPlayer(ServerPlayer player) {
         teleportEntityGeneral(player, player.position(), ((ServerLevel) player.level()));
         ScaleUtils.setBaseScale(player, ScaleUtils.getBaseScale(player));
@@ -364,7 +423,8 @@ public class ServerTeleportationManager {
         ServerPlayer player,
         ResourceKey<Level> dimensionBefore,
         Vec3 posBefore,
-        Portal portal
+        Portal portal,
+        boolean hasPendingTeleport
     ) {
         // Mounted players are validated like everyone else. Upstream skipped every check for a player
         // with a vehicle, which let a client teleport through any portal from anywhere
@@ -372,7 +432,7 @@ public class ServerTeleportationManager {
         boolean posFinite = Double.isFinite(posBefore.x) && Double.isFinite(posBefore.y) && Double.isFinite(posBefore.z);
         return TeleportRequestCheck.getRejectReason(new TeleportRequestCheck.Facts(
             posFinite,
-            ((IEServerPlayNetworkHandler) player.connection).ip_hasAwaitingTeleport(),
+            hasPendingTeleport,
             player.level().dimension() == dimensionBefore,
             portal.canTeleportEntity(player),
             player.getVehicle() != null,
@@ -435,6 +495,9 @@ public class ServerTeleportationManager {
         
         // reset the "authentic" player position as the current position
         player.connection.resetPosition();
+        
+        // a vanilla teleport that was sent before this crossing must not move the player afterwards
+        ((IEServerPlayNetworkHandler) player.connection).ip_cancelPendingTeleport();
         
         PortalCollisionHandler.updateCollidingPortalAfterTeleportation(
             player, newEyePos, newEyePos, 1

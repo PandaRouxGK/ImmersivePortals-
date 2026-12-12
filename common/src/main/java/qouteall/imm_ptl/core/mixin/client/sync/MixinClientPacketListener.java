@@ -134,6 +134,53 @@ public abstract class MixinClientPacketListener implements IEClientPlayNetworkHa
         );
     }
     
+    /**
+     * Drop a position packet that describes the state from before the crossing this client just made.
+     * <p>
+     * The client moves itself through the portal, then tells the server. Until the server has processed
+     * that request it still lives in the dimension the player left, and its own position corrections
+     * (vanilla sends one when it thinks the player moved wrongly, or while it waits for an
+     * acknowledgement) carry that dimension. Applying one here puts the player back where he came from:
+     * he crossed the portal and the dimension did not change. So during the exit window a packet for
+     * another dimension is dropped, with no acknowledgement and no move. The server either accepts the
+     * crossing (and drops its pending teleport) or resends after 20 ticks, when the window is over.
+     */
+    @Inject(
+        method = "Lnet/minecraft/client/multiplayer/ClientPacketListener;handleMovePlayer(Lnet/minecraft/network/protocol/game/ClientboundPlayerPositionPacket;)V",
+        at = @At("HEAD"),
+        cancellable = true
+    )
+    private void onStalePositionPacket(
+        ClientboundPlayerPositionPacket packet, CallbackInfo ci
+    ) {
+        if (!ImmPtlNetworkConfig.doesServerHaveImmPtl()) {
+            return;
+        }
+        
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player == null) {
+            return;
+        }
+        
+        ResourceKey<Level> packetDim = ImmPtlNetworking.pendingPositionDimensions.get(packet.id());
+        if (packetDim == null || packetDim == player.level().dimension()) {
+            // not a cross-dimension teleport, or the packet already agrees with this side
+            return;
+        }
+        
+        if (!ClientTeleportationManager.isInTeleportExitWindow()) {
+            return;
+        }
+        
+        ImmPtlNetworking.pendingPositionDimensions.remove(packet.id());
+        LOGGER.info(
+            "IPEXIT ignore stale position packet id={} dim={} pos={} playerDim={} playerPos={}",
+            packet.id(), packetDim.identifier(), packet.change().position(),
+            player.level().dimension().identifier(), player.position()
+        );
+        ci.cancel();
+    }
+    
     private boolean isReProcessingPassengerPacket;
     
     @Inject(
