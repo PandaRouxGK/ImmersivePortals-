@@ -103,28 +103,23 @@ public class PortalViewRenderer {
     }
 
     private static void updateAutoViewScale(
-        java.util.List<Portal> portals, Matrix4f viewMatrix, Matrix4f projectionMatrix,
-        net.minecraft.world.phys.Vec3 camPos
+        java.util.List<Portal> portals, Matrix4f viewMatrix, Matrix4f projectionMatrix
     ) {
         if (!"auto".equals(VIEW_SCALE_PROP)) {
             return;
         }
         double best = 0;
+        org.joml.Matrix4f mvp = new org.joml.Matrix4f(projectionMatrix).mul(viewMatrix);
         for (Portal portal : portals) {
             net.minecraft.world.phys.AABB box = portal.getThinBoundingBox();
-            // the portal is a flat quad: its four corners are the four corners of one face of the thin box
             double minX = 1, minY = 1, maxX = -1, maxY = -1;
             boolean behind = false;
-            for (int i = 0; i < 4; i++) {
+            for (int i = 0; i < 8; i++) {
                 double x = ((i & 1) == 0) ? box.minX : box.maxX;
                 double y = ((i & 2) == 0) ? box.minY : box.maxY;
-                double z = box.minZ;
-                // the view matrix is a rotation only: move the corner into camera space first
-                org.joml.Vector4f v = new org.joml.Vector4f(
-                    (float) (x - camPos.x), (float) (y - camPos.y), (float) (z - camPos.z), 1.0f
-                );
-                viewMatrix.transform(v);
-                projectionMatrix.transform(v);
+                double z = ((i & 4) == 0) ? box.minZ : box.maxZ;
+                org.joml.Vector4f v = new org.joml.Vector4f((float) x, (float) y, (float) z, 1.0f);
+                mvp.transform(v);
                 if (v.w <= 0.0001f) {
                     behind = true;
                     break;
@@ -138,19 +133,11 @@ public class PortalViewRenderer {
             }
             if (behind) {
                 best = 1.0;
-                continue;
+                break;
             }
-            double w = java.lang.Math.max(0, java.lang.Math.min(1.0, maxX) - java.lang.Math.max(-1.0, minX)) / 2.0;
-            double h = java.lang.Math.max(0, java.lang.Math.min(1.0, maxY) - java.lang.Math.max(-1.0, minY)) / 2.0;
-            best = java.lang.Math.max(best, w * h);
-            if (frameCounter % 40 == 0) {
-                LOGGER.info(
-                    "IPSCALE ndc minX={} maxX={} minY={} maxY={} fraction={}",
-                    String.format("%.3f", minX), String.format("%.3f", maxX),
-                    String.format("%.3f", minY), String.format("%.3f", maxY),
-                    String.format("%.3f", w * h)
-                );
-            }
+            double width = java.lang.Math.max(0, java.lang.Math.min(1.0, maxX) - java.lang.Math.max(-1.0, minX)) / 2.0;
+            double height = java.lang.Math.max(0, java.lang.Math.min(1.0, maxY) - java.lang.Math.max(-1.0, minY)) / 2.0;
+            best = java.lang.Math.max(best, width * height);
         }
         float scale = best >= 0.95
             ? 1.0f
@@ -159,6 +146,12 @@ public class PortalViewRenderer {
         if (changed) {
             autoViewScale = scale;
             lastScaleChangeFrame = frameCounter;
+        }
+        if (changed || frameCounter % 40 == 0) {
+            LOGGER.info(
+                "IPSCALE scale={} fraction={} forced={} applied={}",
+                scale, String.format("%.3f", best), VIEW_SCALE_PROP, autoViewScale
+            );
         }
     }
 
@@ -1292,7 +1285,7 @@ public class PortalViewRenderer {
         if (portals.isEmpty()) {
             return;
         }
-        updateAutoViewScale(portals, mainCameraState.viewRotationMatrix, mainCameraState.projectionMatrix, cameraPos);
+        updateAutoViewScale(portals, mainCameraState.viewRotationMatrix, mainCameraState.projectionMatrix);
 
         int maxShaderViews = Integer.MAX_VALUE;
         if (shaderPackFrame) {
