@@ -49,7 +49,7 @@
   ],
   "depends": {
     "fabricloader": ">=0.20.1",
-    "fabric-api": ">=0.169.2",
+    "fabric-api": ">=0.169.3",
     "minecraft": "~26.4",
     "java": ">=25",
     "dimlib": "*"
