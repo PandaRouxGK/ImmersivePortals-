@@ -355,7 +355,6 @@ public class ClientTeleportationManager {
             Vec3 pushed = TeleportationUtil.getExitEyePos(
                 portal, newThisTickEyePos, exitDirection,
                 player.getBoundingBox().move(newThisTickEyePos.subtract(thisTickEyePos)),
-                Math.max(0.4, player.getBbWidth() * 0.5 + 0.3),
                 ClientWorldLoader.getOptionalWorld(portal.getDestDim())
             );
             Vec3 shift = pushed.subtract(newThisTickEyePos);

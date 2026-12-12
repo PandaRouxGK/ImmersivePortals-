@@ -244,7 +244,6 @@ public class ServerTeleportationManager {
                 mappedEyePos,
                 portal.transformLocalVecNonScale(getExitDirection(player, eyePosBeforeTeleportation, portal)),
                 player.getBoundingBox().move(mappedEyePos.subtract(eyePosBeforeTeleportation)),
-                Math.max(0.4, player.getBbWidth() * 0.5 + 0.3),
                 player.level().getServer() == null ? null : player.level().getServer().getLevel(dimensionTo)
             );
             
@@ -723,7 +722,6 @@ public class ServerTeleportationManager {
             mappedEyePos,
             portal.transformLocalVecNonScale(exitDirLocal),
             entity.getBoundingBox().move(mappedEyePos.subtract(eyePosThisTick)),
-            Math.max(0.35, entity.getBbWidth() * 0.5 + 0.25),
             entity.level().getServer() == null ? null : entity.level().getServer().getLevel(portal.getDestDim())
         );
     }

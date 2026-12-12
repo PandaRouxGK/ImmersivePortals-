@@ -47,10 +47,14 @@ public class TeleportationUtil {
         return new PortalPointVelocity(thisSideVelocity, otherSideVelocity);
     }
     
-    // distances tried in front of the destination plane, in blocks, before moving sideways
-    private static final double[] EXIT_FORWARD_STEPS = {0.0, 0.6, 1.2, 1.8, 2.4};
+    // extra distances tried in front of the minimal exit point, in blocks, before moving sideways.
+    // small steps: a blocked minimal point must not turn into a bigger jump than needed
+    private static final double[] EXIT_FORWARD_STEPS = {0.0, 0.15, 0.3, 0.45, 0.6, 0.9, 1.2, 1.8, 2.4};
     private static final double[] EXIT_SIDE_STEPS = {0.75, -0.75, 1.5, -1.5};
     private static final double EXIT_UP_STEP = 1.2;
+
+    // how far past the plane the entity has to be, beyond its own half width, so that it does not touch the plane
+    private static final double EXIT_CLEARANCE = 0.01;
 
     private static final org.slf4j.Logger IPEXIT_LOGGER =
         org.slf4j.LoggerFactory.getLogger("IPEXIT");
@@ -81,24 +85,23 @@ public class TeleportationUtil {
     /**
      * Where an entity must stand after going through a portal.
      * <p>
-     * {@code portal.transformPoint(...)} maps a point onto the destination plane exactly, so an entity that crosses
-     * the plane ends up standing inside the destination portal. The next tick it collides with that portal again and
-     * is sent back: an endless back and forth between the two dimensions. So the landing point is pushed in front of
-     * the destination plane, on the side the entity keeps moving to, far enough for its own width. When that space is
+     * {@code portal.transformPoint(...)} maps the crossing point onto the destination plane, so an entity that
+     * crosses ends up standing inside the destination portal. The next tick it collides with that portal again and
+     * is sent back. So the landing point is pushed past the destination plane, on the side the entity leaves to,
+     * just far enough for the entity box to clear the plane: its half width along the exit direction plus a few
+     * millimetres. A bigger push is a jump the player sees, so the smallest free distance wins. When that spot is
      * taken, the next free place is used: further forward, then to the sides, then above.
      *
-     * @param mappedEyePos      the eye position produced by the portal transform
-     * @param exitDirection     world direction the entity keeps moving to, in the destination frame
-     * @param boxAtMappedPos    the entity bounding box at {@code mappedEyePos}
-     * @param minDistance       how far the entity has to leave the plane (its half width plus a margin)
-     * @param destWorld         destination world for the obstruction test, null when unknown
+     * @param mappedEyePos   the eye position produced by the portal transform
+     * @param exitDirection  world direction the entity keeps moving to, in the destination frame
+     * @param boxAtMappedPos the entity bounding box at {@code mappedEyePos}
+     * @param destWorld      destination world for the obstruction test, null when unknown
      */
     public static Vec3 getExitEyePos(
         Portal portal,
         Vec3 mappedEyePos,
         Vec3 exitDirection,
         net.minecraft.world.phys.AABB boxAtMappedPos,
-        double minDistance,
         @Nullable net.minecraft.world.level.Level destWorld
     ) {
         Vec3 dir = getExitOutDirection(portal, exitDirection);
@@ -113,54 +116,81 @@ public class TeleportationUtil {
         }
         side = side.normalize();
 
-        for (double step : EXIT_FORWARD_STEPS) {
-            Vec3 candidate = mappedEyePos.add(dir.scale(minDistance + step));
-            if (isExitPosFree(candidate, mappedEyePos, boxAtMappedPos, destWorld)) {
-                return logChosen(portal, mappedEyePos, dir, candidate, minDistance);
+        // half width of the entity along the exit direction, measured from the plane
+        double halfWidth = 0.5 * (
+            Math.abs(dir.x) * boxAtMappedPos.getXsize()
+                + Math.abs(dir.y) * boxAtMappedPos.getYsize()
+                + Math.abs(dir.z) * boxAtMappedPos.getZsize()
+        );
+        double minPlaneDist = halfWidth + EXIT_CLEARANCE;
+
+        // the mapped point may already be a little past the plane, that part counts
+        double mappedPlaneDist = mappedEyePos.subtract(portal.getDestPos()).dot(dir);
+        double basePush = Math.max(0.0, minPlaneDist - mappedPlaneDist);
+
+        for (int i = 0; i < EXIT_FORWARD_STEPS.length; i++) {
+            double step = EXIT_FORWARD_STEPS[i];
+            Vec3 candidate = mappedEyePos.add(dir.scale(basePush + step));
+            if (tryCandidate("forward+" + step, candidate, minPlaneDist,
+                mappedEyePos, boxAtMappedPos, destWorld)) {
+                return logChosen(portal, mappedEyePos, dir, candidate, halfWidth, "forward+" + step);
             }
         }
         for (double offset : EXIT_SIDE_STEPS) {
-            Vec3 candidate = mappedEyePos.add(dir.scale(minDistance)).add(side.scale(offset));
-            if (isExitPosFree(candidate, mappedEyePos, boxAtMappedPos, destWorld)) {
-                return logChosen(portal, mappedEyePos, dir, candidate, minDistance);
+            Vec3 candidate = mappedEyePos.add(dir.scale(basePush)).add(side.scale(offset));
+            if (tryCandidate("side" + offset, candidate, minPlaneDist,
+                mappedEyePos, boxAtMappedPos, destWorld)) {
+                return logChosen(portal, mappedEyePos, dir, candidate, halfWidth, "side" + offset);
             }
         }
-        Vec3 above = mappedEyePos.add(dir.scale(minDistance)).add(0, EXIT_UP_STEP, 0);
-        if (isExitPosFree(above, mappedEyePos, boxAtMappedPos, destWorld)) {
-            return logChosen(portal, mappedEyePos, dir, above, minDistance);
+        Vec3 above = mappedEyePos.add(dir.scale(basePush)).add(0, EXIT_UP_STEP, 0);
+        if (tryCandidate("above", above, minPlaneDist, mappedEyePos, boxAtMappedPos, destWorld)) {
+            return logChosen(portal, mappedEyePos, dir, above, halfWidth, "above");
         }
         // everything is taken: the plain pushed-out position is still better than the plane itself
-        return logChosen(portal, mappedEyePos, dir, mappedEyePos.add(dir.scale(minDistance)), minDistance);
+        return logChosen(portal, mappedEyePos, dir, mappedEyePos.add(dir.scale(basePush)), halfWidth, "fallback");
     }
 
-    private static Vec3 logChosen(Portal portal, Vec3 mappedEyePos, Vec3 dir, Vec3 chosen, double minDistance) {
+    private static Vec3 logChosen(
+        Portal portal, Vec3 mappedEyePos, Vec3 dir, Vec3 chosen, double halfWidth, String tier
+    ) {
         IPEXIT_LOGGER.info(
-            "IPEXIT portal={} dim={} mapped={} outDir={} minDist={} chosen={} planeDist={}",
-            portal.getUUID(), portal.getDestDim().identifier(), mappedEyePos, dir, minDistance, chosen,
-            String.format("%.3f", chosen.subtract(mappedEyePos).dot(dir))
+            "IPEXIT portal={} dim={} mapped={} outDir={} minPlaneDist={} halfWidth={} tier={} shift={} chosen={}",
+            portal.getUUID(), portal.getDestDim().identifier(), mappedEyePos, dir,
+            String.format("%.3f", halfWidth + EXIT_CLEARANCE), String.format("%.3f", halfWidth), tier,
+            String.format("%.3f", chosen.subtract(mappedEyePos).length()), chosen
         );
         return chosen;
     }
 
-    private static boolean isExitPosFree(
-        Vec3 candidateEyePos, Vec3 mappedEyePos, net.minecraft.world.phys.AABB boxAtMappedPos,
+    /**
+     * @return true when the entity box at {@code candidateEyePos} clears the blocks of the destination world
+     */
+    private static boolean tryCandidate(
+        String tier, Vec3 candidateEyePos, double minPlaneDist,
+        Vec3 mappedEyePos, net.minecraft.world.phys.AABB boxAtMappedPos,
         @Nullable net.minecraft.world.level.Level destWorld
     ) {
         if (destWorld == null) {
+            IPEXIT_LOGGER.info("IPEXIT try tier={} free=no-world candidate={}", tier, candidateEyePos);
             return true;
         }
         net.minecraft.world.phys.AABB moved = boxAtMappedPos.move(candidateEyePos.subtract(mappedEyePos));
         net.minecraft.core.BlockPos center = net.minecraft.core.BlockPos.containing(moved.getCenter());
         boolean loaded = destWorld.hasChunkAt(center);
-        IPEXIT_LOGGER.info(
-            "IPEXIT step dim={} center={} loaded={} candidate={}",
-            destWorld.dimension().identifier(), center, loaded, candidateEyePos
-        );
+        String obstruction;
         if (!loaded) {
             // the chunk is not loaded, so nothing can be said: take this position instead of searching blindly
-            return true;
+            obstruction = null;
         }
-        return destWorld.noCollision(moved);
+        else {
+            obstruction = destWorld.noCollision(moved) ? null : "collision";
+        }
+        IPEXIT_LOGGER.info(
+            "IPEXIT try tier={} minPlaneDist={} loaded={} free={} obstruction={} candidate={}",
+            tier, String.format("%.3f", minPlaneDist), loaded, obstruction == null, obstruction, candidateEyePos
+        );
+        return obstruction == null;
     }
 
     public static void transformEntityVelocity(
