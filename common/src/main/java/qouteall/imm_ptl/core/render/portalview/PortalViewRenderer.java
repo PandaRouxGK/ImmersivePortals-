@@ -84,6 +84,71 @@ public class PortalViewRenderer {
     private static int framesInWindow = 0;
     private static int viewsAtRenderMax = 0;
 
+    // one view scale per frame, from the largest portal on screen; the pool keeps seeing one size per frame
+    private static final String VIEW_SCALE_PROP = System.getProperty("ip.viewScale", "auto");
+    private static float autoViewScale = 1.0f;
+    private static long lastScaleChangeFrame = 0;
+
+    private static float effectiveViewScale() {
+        if (!"auto".equals(VIEW_SCALE_PROP)) {
+            try {
+                float forced = Float.parseFloat(VIEW_SCALE_PROP);
+                return java.lang.Math.max(0.25f, java.lang.Math.min(1.0f, forced));
+            }
+            catch (NumberFormatException ignored) {
+                return 1.0f;
+            }
+        }
+        return autoViewScale;
+    }
+
+    private static void updateAutoViewScale(
+        java.util.List<Portal> portals, Matrix4f viewMatrix, Matrix4f projectionMatrix
+    ) {
+        if (!"auto".equals(VIEW_SCALE_PROP)) {
+            return;
+        }
+        double best = 0;
+        org.joml.Matrix4f mvp = new org.joml.Matrix4f(projectionMatrix).mul(viewMatrix);
+        for (Portal portal : portals) {
+            net.minecraft.world.phys.AABB box = portal.getThinBoundingBox();
+            double minX = 1, minY = 1, maxX = -1, maxY = -1;
+            boolean behind = false;
+            for (int i = 0; i < 8; i++) {
+                double x = ((i & 1) == 0) ? box.minX : box.maxX;
+                double y = ((i & 2) == 0) ? box.minY : box.maxY;
+                double z = ((i & 4) == 0) ? box.minZ : box.maxZ;
+                org.joml.Vector4f v = new org.joml.Vector4f((float) x, (float) y, (float) z, 1.0f);
+                mvp.transform(v);
+                if (v.w <= 0.0001f) {
+                    behind = true;
+                    break;
+                }
+                double ndcX = v.x / v.w;
+                double ndcY = v.y / v.w;
+                minX = java.lang.Math.min(minX, ndcX);
+                maxX = java.lang.Math.max(maxX, ndcX);
+                minY = java.lang.Math.min(minY, ndcY);
+                maxY = java.lang.Math.max(maxY, ndcY);
+            }
+            if (behind) {
+                best = 1.0;
+                break;
+            }
+            double width = java.lang.Math.max(0, java.lang.Math.min(1.0, maxX) - java.lang.Math.max(-1.0, minX)) / 2.0;
+            double height = java.lang.Math.max(0, java.lang.Math.min(1.0, maxY) - java.lang.Math.max(-1.0, minY)) / 2.0;
+            best = java.lang.Math.max(best, width * height);
+        }
+        float scale = best >= 0.95
+            ? 1.0f
+            : (float) java.lang.Math.max(0.35, java.lang.Math.min(1.0, java.lang.Math.round(java.lang.Math.sqrt(best) * 4.0) / 4.0));
+        if (java.lang.Math.abs(scale - autoViewScale) >= 0.25f && frameCounter - lastScaleChangeFrame >= 10) {
+            autoViewScale = scale;
+            lastScaleChangeFrame = frameCounter;
+            LOGGER.info("IPSCALE scale={} fraction={} target={}x{}", scale, String.format("%.3f", best), -1, -1);
+        }
+    }
+
     private static void logPortalTime() {
         framesInWindow++;
         long now = System.nanoTime();
@@ -1214,6 +1279,7 @@ public class PortalViewRenderer {
         if (portals.isEmpty()) {
             return;
         }
+        updateAutoViewScale(portals, mainCameraState.viewRotationMatrix, mainCameraState.projectionMatrix);
 
         int maxShaderViews = Integer.MAX_VALUE;
         if (shaderPackFrame) {
@@ -1547,16 +1613,21 @@ public class PortalViewRenderer {
         // Compute target dimensions before recursing into nested children; defer Iris target acquisition
         // until after nested children finish so nested views never clobber pendingSlot / pendingNewTarget.
         final boolean irisView = irisViewsThisFrame;
+        final float frameViewScale = effectiveViewScale();
         viewsAtRenderMax = java.lang.Math.max(viewsAtRenderMax, views.size() + 1);
         if (frameCounter % 60 == 0) {
             LOGGER.info("IPIRIS perView={} global={} portal={}", irisView, irisViewsThisFrame, portal.getUUID());
         }
-        final int targetWidth = irisView
-            ? PortalViewIrisPolicy.scaledDimension(mainTarget.width, IPGlobal.shaderPortalResolutionScale)
-            : mainTarget.width;
-        final int targetHeight = irisView
-            ? PortalViewIrisPolicy.scaledDimension(mainTarget.height, IPGlobal.shaderPortalResolutionScale)
-            : mainTarget.height;
+        final int targetWidth = (int) java.lang.Math.max(1L, java.lang.Math.round(
+            (irisView
+                ? PortalViewIrisPolicy.scaledDimension(mainTarget.width, IPGlobal.shaderPortalResolutionScale)
+                : mainTarget.width) * (double) frameViewScale
+        ));
+        final int targetHeight = (int) java.lang.Math.max(1L, java.lang.Math.round(
+            (irisView
+                ? PortalViewIrisPolicy.scaledDimension(mainTarget.height, IPGlobal.shaderPortalResolutionScale)
+                : mainTarget.height) * (double) frameViewScale
+        ));
 
         TextureTarget target = null;
         boolean targetCommitted = false;
