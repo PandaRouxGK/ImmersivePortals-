@@ -107,6 +107,10 @@ public class PortalViewRenderer {
             return;
         }
         listenersRegistered = true;
+        if (Boolean.getBoolean("ip.fpslog")) {
+            // measurement instrument, off unless the jvm argument asks for it
+            qouteall.imm_ptl.core.IPGlobal.POST_CLIENT_TICK_EVENT.register(PortalViewRenderer::logFps);
+        }
         ClientWorldLoader.CLIENT_DIMENSION_DYNAMIC_REMOVE_EVENT.register(PortalViewRenderer::onDimensionRemoved);
         if (client().getResourceManager() instanceof net.minecraft.server.packs.resources.ReloadableResourceManager reloadable) {
             reloadable.registerReloadListener(
@@ -115,7 +119,19 @@ public class PortalViewRenderer {
         }
     }
 
+    private static long lastFpsLogNanos = 0;
+
+    private static void logFps() {
+        long now = System.nanoTime();
+        if (now - lastFpsLogNanos < 500_000_000L) {
+            return;
+        }
+        lastFpsLogNanos = now;
+        LOGGER.info("IPFPS {} cache={} views={}", client().getFps(), VIEW_CACHE_ENABLED, views.size());
+    }
+
     public static void onDimensionRemoved(net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dim) {
+        dropCachedPortalViewsOf(dim);
         net.minecraft.client.renderer.Lightmap removed = lightmaps.remove(dim);
         if (removed != null) {
             removed.close();
@@ -1064,6 +1080,151 @@ public class PortalViewRenderer {
         }
     }
 
+    // ---- destination view cache ----
+    // PortalViewRenderer re-extracts and re-renders the whole destination world for every visible portal on every
+    // frame, which is about the cost of one extra world render. While the view camera, the clipping plane (the
+    // projection) and the destination chunks stay the same, the previous frame's target holds exactly the same
+    // picture, so it is shown again instead of being rendered again. The age cap keeps blocks, entities and water of
+    // the destination fresh: at most a few frames are reused, which is invisible at any playable frame rate.
+    /** {@code -Dip.portalViewCache=false} renders every view every frame, for A/B measurements. */
+    private static final boolean VIEW_CACHE_ENABLED = !"false".equals(System.getProperty("ip.portalViewCache"));
+    private static final int CACHE_MAX_AGE_FRAMES = 3;
+    private static final int CACHE_MAX_ENTRIES = 4;
+    private static final long CACHE_EXPIRY_FRAMES = 40;
+
+    private static final class CachedPortalView {
+        TextureTarget target;
+        net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension;
+        final Matrix4f viewMatrix = new Matrix4f();
+        final Matrix4f projectionMatrix = new Matrix4f();
+        Vec3 cameraPos = Vec3.ZERO;
+        int width;
+        int height;
+        boolean mirrored;
+        int loadedChunks;
+        long lastFrame;
+    }
+
+    private static final java.util.Map<java.util.UUID, CachedPortalView> cachedPortalViews = new java.util.HashMap<>();
+
+    private static boolean sameMatrix(Matrix4f a, Matrix4f b) {
+        for (int column = 0; column < 4; column++) {
+            for (int row = 0; row < 4; row++) {
+                if (java.lang.Math.abs(a.get(column, row) - b.get(column, row)) > 1.0E-6) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** @return true when the pane can show the cached target and the destination must not be rendered again */
+    private static boolean useCachedPortalView(
+        Portal portal, ClientLevel destWorld, Vec3 cameraPos, Matrix4f viewMatrix, Matrix4f projectionMatrix,
+        boolean mirrored, int width, int height, boolean parentFlipped, List<PortalView> out
+    ) {
+        if (!VIEW_CACHE_ENABLED) {
+            return false;
+        }
+        CachedPortalView cached = cachedPortalViews.get(portal.getUUID());
+        if (cached == null || cached.target == null) {
+            return false;
+        }
+        boolean same = cached.width == width
+            && cached.height == height
+            && cached.mirrored == mirrored
+            && cached.dimension == destWorld.dimension()
+            && cached.loadedChunks == destWorld.getChunkSource().getLoadedChunksCount()
+            && cached.lastFrame >= frameCounter - CACHE_MAX_AGE_FRAMES
+            && cached.cameraPos.distanceToSqr(cameraPos) < 1.0E-8
+            && sameMatrix(cached.viewMatrix, viewMatrix)
+            && sameMatrix(cached.projectionMatrix, projectionMatrix);
+        if (!same) {
+            return false;
+        }
+        cached.lastFrame = frameCounter;
+        PortalView view = new PortalView(portal, cached.target);
+        // the target belongs to the cache, it is not returned to the pool at the end of the frame
+        view.persistentTarget = true;
+        view.ready = true;
+        view.flipped = mirrored != parentFlipped;
+        out.add(view);
+        return true;
+    }
+
+    private static void storeCachedPortalView(
+        Portal portal, ClientLevel destWorld, Vec3 cameraPos, Matrix4f viewMatrix, Matrix4f projectionMatrix,
+        boolean mirrored, int width, int height, TextureTarget target
+    ) {
+        if (!VIEW_CACHE_ENABLED) {
+            return;
+        }
+        java.util.UUID id = portal.getUUID();
+        CachedPortalView cached = cachedPortalViews.get(id);
+        if (cached != null && cached.target != target) {
+            cached.target.destroyBuffers();
+            cached = null;
+        }
+        if (cached == null) {
+            if (cachedPortalViews.size() >= CACHE_MAX_ENTRIES) {
+                java.util.UUID oldestId = null;
+                long oldestFrame = Long.MAX_VALUE;
+                for (java.util.Map.Entry<java.util.UUID, CachedPortalView> entry : cachedPortalViews.entrySet()) {
+                    if (entry.getValue().lastFrame < oldestFrame) {
+                        oldestFrame = entry.getValue().lastFrame;
+                        oldestId = entry.getKey();
+                    }
+                }
+                if (oldestId != null) {
+                    CachedPortalView evicted = cachedPortalViews.remove(oldestId);
+                    if (evicted != null) {
+                        evicted.target.destroyBuffers();
+                    }
+                }
+            }
+            cached = new CachedPortalView();
+            cachedPortalViews.put(id, cached);
+        }
+        cached.target = target;
+        cached.dimension = destWorld.dimension();
+        cached.viewMatrix.set(viewMatrix);
+        cached.projectionMatrix.set(projectionMatrix);
+        cached.cameraPos = cameraPos;
+        cached.width = width;
+        cached.height = height;
+        cached.mirrored = mirrored;
+        cached.loadedChunks = destWorld.getChunkSource().getLoadedChunksCount();
+        cached.lastFrame = frameCounter;
+    }
+
+    private static void purgeCachedPortalViews() {
+        java.util.Iterator<CachedPortalView> iterator = cachedPortalViews.values().iterator();
+        while (iterator.hasNext()) {
+            CachedPortalView cached = iterator.next();
+            if (cached.lastFrame < frameCounter - CACHE_EXPIRY_FRAMES) {
+                if (cached.target != null) {
+                    cached.target.destroyBuffers();
+                }
+                iterator.remove();
+            }
+        }
+    }
+
+    private static void dropCachedPortalViewsOf(
+        net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension
+    ) {
+        java.util.Iterator<CachedPortalView> iterator = cachedPortalViews.values().iterator();
+        while (iterator.hasNext()) {
+            CachedPortalView cached = iterator.next();
+            if (cached.dimension == dimension) {
+                if (cached.target != null) {
+                    cached.target.destroyBuffers();
+                }
+                iterator.remove();
+            }
+        }
+    }
+
     /**
      * Called at the beginning of {@code GameRenderer.extract}, when the level is going to be rendered.
      * It must run before the main level extraction because every extraction overwrites the shared
@@ -1073,6 +1234,7 @@ public class PortalViewRenderer {
         ensureListenersRegistered();
         endFrame();
         frameCounter++;
+        purgeCachedPortalViews();
         viewsRenderedThisFrame = 0;
         viewDepth = 0;
         compiledNewIrisPipelineThisFrame = false;
@@ -1653,6 +1815,14 @@ public class PortalViewRenderer {
                 liveShaderViewsThisFrame++;
             }
 
+            // nothing moved and the destination chunks did not change: the cached target is still exact
+            if (!irisView && viewDepth == 0 && useCachedPortalView(
+                portal, destWorld, newCameraPos, viewB, obliqueProjection, mirrored,
+                targetWidth, targetHeight, parentFlipped, out
+            )) {
+                return;
+            }
+
             final TextureTarget[] renderedTarget = new TextureTarget[1];
             final boolean[] deferredOut = new boolean[1];
             PortalRendering.pushPortalLayer(portal);
@@ -1701,6 +1871,14 @@ public class PortalViewRenderer {
             // the pane samples the target by screen position: x is flipped back when this target was rendered with a
             // different flip than the target the pane is drawn into
             portalView.flipped = mirrored != parentFlipped;
+            if (!irisView && viewDepth == 0) {
+                // the cache takes the target: keep it out of the pool at the end of the frame
+                storeCachedPortalView(
+                    portal, destWorld, newCameraPos, viewB, obliqueProjection, mirrored,
+                    targetWidth, targetHeight, target
+                );
+                portalView.persistentTarget = true;
+            }
             out.add(portalView);
             if (irisView) {
                 // Pin every live Iris target (both top-level and nested) so DimensionPipelinePool protects it
