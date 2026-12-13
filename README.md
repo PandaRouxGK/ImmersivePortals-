@@ -2,70 +2,103 @@
 
 > **The most up-to-date, actively maintained fork of Immersive Portals**, updated and stabilized for modern Minecraft (**26.1**, **26.2**, **26.3** & **26.4**) with **Fabric**, **NeoForge**, and **MinecraftForge** (`26.1`–`26.3`), Blaze3D/RenderPearl (OpenGL & Vulkan), Sodium, and Iris support.
 
-See through portals, walk across dimensions with zero loading screens, and build non-Euclidean spaces — with full support for modern Fabric & NeoForge (`26.1`–`26.4`) and Forge (`26.1`–`26.3`), plus Sodium and Iris shaders.
+Immersive Portals rend les portails transparents : on voit la destination à travers le
+portail, et on traverse une dimension sans écran de chargement.
 
-![See-through Nether portal in Minecraft with shaders](docs/images/immersive-portals-showcase.jpg)
+## Le portage
 
-## Links
+Ce dépôt est un fork de Killian (PandaRouxGK). La branche de travail est `port/26.4`.
+Elle porte le mod de Minecraft 26.3 vers Minecraft 26.4 sur Fabric. Rien n'est fusionné
+dans la branche par défaut (`main`). Le dernier tag de cette branche est
+`v26.4.0-beta.2`.
 
-- **Download on CurseForge:** https://www.curseforge.com/minecraft/mc-mods/ipc
-- **Download on Modrinth:** https://modrinth.com/mod/ipc
-- **Wiki:** https://labs.tigxr.com/wiki/immersive-portals/
-- **Discord (Support, Releases & Bug Reports):** https://discord.gg/jbpVurfmjn
-- **Patreon:** https://www.patreon.com/c/TIGXRLabs
+Le README d'origine de l'amont reste lisible ici :
+https://github.com/TIGXR/ImmersivePortals-
 
-> Additional Minecraft versions and mod loaders will be supported if there is enough demand.
+## L'amont
 
-## Extensive, Up-to-Date Wiki & Addon Ecosystem
+- Mod d'origine : Immersive Portals, par qouteall et iPortalTeam, licence Apache-2.0
+  (voir `LICENSE`).
+- Projet repris : `TIGXR/ImmersivePortals-` (Immersive Portals Continued), avec les
+  ports 26.x de Dynamotivation, CaseBacon et Kurokekkon, maintenus par TIGXR Labs.
+- Repris tel quel : les portails traversables, les miroirs, les sons et interactions à
+  travers un portail, le Portal Wand, la Dimension Stack, le World Wrapping et les
+  commandes `/portal`. DimLib 1.2.0 reste embarqué.
 
-- **Vast, Updated Wiki:** Check the [Immersive Portals Continued Wiki](https://labs.tigxr.com/wiki/immersive-portals/) for comprehensive, up-to-date documentation covering every feature in this release — multi-loader setup, MC 26.4 Vulkan & Sodium/Iris shader pairing, Vivecraft VR, Portal Wand, Dimension Stack, World Wrapping, custom portal datapacks, `/portal` commands, and every config option.
-- **Make Addons & Port Classic Addons:** We actively welcome community developers to build new addons or port classic Immersive Portals addons (such as scale, gravity, and gameplay extensions) to Minecraft `26.1`–`26.4`! Join the [Discord](https://discord.gg/jbpVurfmjn) or open a PR/issue here to get involved.
+## Versions du parc
 
-## What's New in 26.1, 26.2, 26.3 & 26.4
+Minecraft 26.4, Fabric Loader 0.20.1, Loom 1.19.7, Fabric API 0.169.3+26.4, Sodium
+mc26.4-0.9.4-fabric, Java 25, backend Vulkan, GPU Intel Arc A750.
 
-- **Minecraft 26.4 ("Deep Freeze") Support:** Live-tested Fabric and NeoForge (`26.4.0.0-beta+`) builds verified on Minecraft 26.4's Vulkan renderer, updated for MC 26.4's `BuiltInClientRegistries.ENTITY_RENDERER`, `PermissionProviderCheck` & `SerializableArgument` command APIs, and `ChunkMap.sendEntityChanges()` entity sync pipeline.
-- **Multi-Loader (Fabric, NeoForge & Forge):** Native **Fabric** and **NeoForge** across **Minecraft 26.4, 26.3, 26.2, and 26.1 / 26.1.1 / 26.1.2**, plus **MinecraftForge** across **26.3, 26.2, and 26.1–26.1.2** (`common/`, `fabric/`, `neoforge/`, `forge/`, and multi-loader `dimlib`). Forge 26.4 will be added once upstream Forge releases for 26.4.
-- **Blaze3D & RenderPearl Portal Renderer:** Rebuilt for Minecraft 26.1/26.2's Blaze3D pipeline and updated for Minecraft 26.3/26.4's RenderPearl API (OpenGL & Vulkan), with Reverse-Z (`26.2`–`26.4`) and Standard-Z (`26.1`) oblique near-plane clipping, dynamic ring-buffer growth, VR/Vivecraft stereo camera fixes, and nested portal/mirror rendering.
-- **Modern Shader & Mod Compatibility:** First-class compatibility with **Sodium 0.9.x** (`0.9.4+mc26.4` verified on Fabric & NeoForge), **Iris 1.11.x & 1.12.x** (`1.12.3+mc26.4` verified on Fabric; NeoForge Iris 26.4 pending upstream), **Mod Menu** (`22.0.0-beta.2` on Fabric 26.4), **Vivecraft**, **Voxy**, **Euphoria Patcher**, **EntityCulling**, **Litematica**, **Fancy World Animations**, and **Sound Physics Remastered**.
-- **Bundled DimLib 1.2.0 & Built-In Config UI:** Ships with **DimLib 1.2.0** bundled via Jar-in-Jar on every loader (no external MidnightLib dependency). **Cloth Config** is bundled on Fabric & NeoForge `26.1`–`26.3`, while **MC `26.4` (Fabric & NeoForge)** (while Cloth Config 26.4 is pending upstream) and **Forge (`26.1`–`26.3`)** use a lightweight built-in vanilla Minecraft config screen backed by the exact same `config/immersive_portals.json` file.
-- **All Core Features Intact:** See-through Nether & End portals, mirrors, seamless teleportation, cross-portal sounds, cross-portal block/entity interaction, Portal Wand, Dimension Stack, World Wrapping, Isometric View, and custom `/portal` commands.
+Le dépôt contient aussi les modules NeoForge et Forge. Ce port et ses tests concernent
+Fabric 26.4.
 
-## Requirements & Compatibility
+## Build
 
-- **Minecraft:** `26.4`, `26.3`, `26.2`, and `26.1` / `26.1.1` / `26.1.2`
-- **Mod Loader:**
-  - **Fabric:** Fabric Loader (`>= 0.20.1`) + Fabric API (`0.169.2+26.4` on 26.4) for `26.1`–`26.4`
-  - **NeoForge:** NeoForge `26.4.0.0-beta+` (`26.4`) and NeoForge `26.1` / `26.2` / `26.3`
-  - **MinecraftForge:** Forge `26.1`–`26.1.2` / `26.2` / `26.3` *(Forge 26.4 pending upstream release)*
-- **Java:** 25+
-- **Memory:** 4 GB+ RAM recommended
-- **Dependencies:** **DimLib 1.2.0** is bundled on all loaders (no MidnightLib required). **Cloth Config** is bundled on Fabric & NeoForge `26.1`–`26.3`; MC `26.4` (Fabric & NeoForge) and Forge (`26.1`–`26.3`) use the built-in vanilla config screen with zero extra config dependencies.
-- **MC 26.4 Sodium & Iris:** Tested on Vulkan with **Sodium `0.9.4+mc26.4`** (Fabric & NeoForge) and **Iris `1.12.3+mc26.4`** (Fabric). NeoForge Iris `26.4` is pending upstream release.
-- **MC 26.3 Sodium + Iris Pairing Note:** On Minecraft **26.3**, **Sodium `0.9.3+mc26.3` requires Iris `> 1.12.0`** — use **Iris `1.12.3+mc26.3`** (Iris `1.11.7` requires Sodium `0.9.2`).
-
-## Building from Source
-
-```bash
-# Build and test all active loaders on the checked-out branch
-./gradlew clean test build
-
-# Build a specific loader only
+```sh
 ./gradlew :fabric:build
-./gradlew :neoforge:build
-./gradlew :forge:build   # on port-26.1 / port-26.2 / port-26.3
 ```
 
-The packaged mod JARs are output to:
-- `fabric/build/libs/`
-- `neoforge/build/libs/`
-- `forge/build/libs/` *(on `port-26.1`–`port-26.3`)*
+Les jars sortent dans `fabric/build/libs/`. Le build complet des trois loaders est
+`./gradlew clean test build`.
 
-> ### ❤️ Thank You to the Original Creator
->
-> **[Immersive Portals](https://modrinth.com/mod/immersiveportals)** by **[qouteall](https://modrinth.com/user/qouteall)** is easily one of the most groundbreaking Minecraft mods ever created.  
-> Huge thank you to **qouteall** and the **iPortalTeam** for open-sourcing this incredible project under Apache-2.0 and making continued ports like this possible. 🙏
+## Le jar
+
+- Fichier : `fabric/build/libs/immersive-portals-26.4.0-beta.2-mc26.4-fabric.jar`
+- Taille : 3 757 228 octets
+- SHA-256 : `393a0e7eaae7bfd246974a1b11878f6478aec5fbf8256248ac4d0f4b9a21363e`
+
+Le jar est déjà construit. Il n'a pas été reconstruit pour ce README.
+
+## Changements du port
+
+- `b19c7183` — garde une traversée quand le serveur tient encore l'ancienne position :
+  le client envoie son point d'arrivée, le serveur l'utilise, et une traversée valide
+  annule le téléport vanilla en attente.
+- `9a87ec6a` — écrit le résultat du correctif de traversée et comment le rejouer
+  (`docs/measuring.md`).
+- `2ba170b2` — débloque un portail quand l'entité atteint l'autre côté.
+- `3f6b9d06` — garde la sortie du joueur côté serveur aussi.
+- `4a93d8f6` — laisse un joueur se tenir dans le plan d'un portail.
+- `c8d4deae` — sort à une demi-largeur après le plan, et non à 0,6 bloc.
+
+## Tests en jeu
+
+Cas du rapport : un joueur traverse, voit l'autre dimension, puis revient sans rien
+toucher. Le monde de test a été reconstruit à la géométrie du rapport, Overworld
+(216,0 ; 69,5 ; −255,5) vers Nether (26,0 ; 79,5 ; −35,5), avec le jar final.
+
+- Allers-retours à pied sur le bloc de portail : 22 sur 22.
+- Traversées dans le journal : 52 (`IPEXIT player` 52).
+- `IPEXIT server exit` : 52, toutes `source=client delta=0.000`.
+- `stuck=true` : 0. `has awaiting teleport` : 0. `Loading terrain` : 0.
+- `Client Changed Dimension` : 55, soit 52 traversées et 3 `/portal tp` du montage.
+- Une flèche invoquée en Overworld à (216 ; 70 ; −253) se retrouve dans le Nether à
+  (26,0 ; 77,05 ; −38,66), au sol.
+- Un zombie invoqué à (216 ; 67 ; −253,6) se retrouve à (24,76 ; 77,0 ; −40,22),
+  `OnGround: 1b`.
+- Chemin `stuck=true` prouvé dans le monde `ip-perf` : 4 traversées, puis
+  `source=client delta=0.263` et `delta=0.048`.
+
+Non testé : la sauvegarde réelle du rapport (`saves/IP`) est sur un PC Windows et
+absente de cette machine. Le résultat vient d'une reconstruction de la géométrie.
+
+Le cache de vue de destination a été mesuré puis retiré : six tours de 30 s, cache
+off/on/off/on/off/on, médiane des médianes 5,792 ms contre 5,998 ms, soit −3,6 %. Les
+tours se recouvrent, donc le gain n'est pas démontré.
+
+## Ce qui reste ouvert
+
+- Le cache de vue n'est pas prouvé et a été retiré. Le coût de la vue de destination
+  reste à mesurer sur une scène stable.
+- La sauvegarde du rapport reste à rejouer sur la machine d'origine.
+- Les modules NeoForge et Forge ne sont pas testés par ce port sur 26.4.
+
+## Rappel
+
+Rien n'est fusionné dans la branche par défaut. Ce fork vit sur `port/26.4`.
 
 ## Credits & License
 
-Licensed under the **Apache License 2.0** (see [LICENSE](LICENSE)).  
+Licensed under the **Apache License 2.0** (see [LICENSE](LICENSE)).
 Original mod by **qouteall** & **iPortalTeam**, prior 26.x porting by **Dynamotivation**, **CaseBacon**, and **Kurokekkon**, maintained by **TIGXR Labs**.
