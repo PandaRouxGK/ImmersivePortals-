@@ -151,3 +151,79 @@ To replay it if the defect comes back:
    each leg.
 3. Count the lines of the crossing in `logs/latest.log`:
    `grep -c 'IPEXIT server exit'` and `grep -c 'stuck=true'`.
+
+## Test result: a crossing refused by the arrival lock (fixed in acd5ea5e)
+
+Reported defect: sometimes the player goes through the portal plane and the
+dimension does not change. It happens more often when crouching, when jumping,
+and when crossing several times quickly in a row.
+
+Cause, found in the crossing code and confirmed by the test below:
+
+- The arrival lock (`PortalTeleportLock`) was tested before the crossing
+detection. On the frame where the eye passed the plane but stayed less than
+5 cm past it, the lock refused the crossing and the frame still moved its
+start point (`lastPlayerEyePos`) past the plane. The next frame no longer
+segments the plane, so that crossing was lost for good.
+- The lock measured its side from the eye. The eye height changes with the
+pose (lower when crouching), so the same crossing did not see the same side
+when sneaking.
+- The portal cooldown was not the cause: every refused frame in the log had
+`cooldown=0`.
+
+Fix, commit `acd5ea5e` on `port/26.4`:
+
+- A detected crossing refused by the lock is kept: `crossingRefusedByLock`
+freezes `lastPlayerEyePos` until the lock lets the crossing through or the
+player walks back out of the plane.
+- The lock side is measured from the centre of the body
+(`getBoundingBox().getCenter()`), not from the eye, and `arm` projects the
+plane point onto the body centre.
+
+Test, in the test world `ip-killian` (internal name `ip-perf`) rebuilt at the
+geometry of the report: Overworld `(216.0, 69.5, -255.5)` to Nether
+`(26.0, 79.5, -35.5)`, 2x3 portals with opposite normals, floors on both sides,
+client driven through mcpfabric on port 25991. A passage is lost only when the
+player stays on the far side of the plane for 6 ticks without a dimension
+change. The same script ran on the old jar (b3f305a6, sha256 `393a0e7e...`) and
+on the fixed jar (commit `acd5ea5e`, sha256
+`022e276ab557b055d684aee1f3e7050ac9eb9cdf02d609dd2a60174f7a4408fb`, 3 757 442 o):
+
+| gesture | old jar | fixed jar |
+|---|---|---|
+| normal sprint, 20 round trips (40 passages) | 40 passages, 40 changes, 0 lost | 40 passages, 40 changes, 0 lost |
+| sneak-sprint, 15 passages target | 18 passages, 15 changes, 3 lost | 15 passages, 15 changes, 0 lost |
+| jump-sprint, 15 passages target | 16 passages, 15 changes, 1 lost | 15 passages, 15 changes, 0 lost |
+| quick back-and-forth across the plane | 0 lost | 0 lost |
+
+Final campaign with the fixed jar, all four gestures together:
+
+| what | result |
+|---|---|
+| `IPEXIT player` | 88 |
+| `IPEXIT server exit` | 88, all `source=client` |
+| `Client Changed Dimension` | 92 = 88 crossings + 4 `/portal tp` of the setup |
+| lost passages | 0 |
+| `stuck=true` | 0 |
+| `Loading terrain` | 0 |
+| passages in one wall-clock second | max 7 (normal), 6 (sneak); 8 seconds with at least 5 |
+
+The client and the server agreed at the end (both Nether `(26.0, 77.0, -31.45)`).
+The cause was reproduced on the old jar only when sneaking (3 of 18)
+and jumping (1 of 16): the normal sprint run did not lose a passage in this
+test, so the bug is rare and the old counts are not a fixed rate.
+
+**Not tested: the real save.** The save of the report (`saves/IP`) is still on
+the Windows PC and absent from this machine; this result comes from the rebuilt
+geometry. The two portals are entities and do not survive a client stop
+without a save, so `tools/ipsetup.py` rebuilds them before each campaign.
+
+To replay the test:
+
+1. Start a Fabric instance with the jar and the mcpfabric bridge on port 25991
+   or 25992 (not 25651, 25671 or 25681).
+2. Join `sp:ip-killian`, then `python3 tools/ipsetup.py`.
+3. Run `python3 tools/ipfast.py <normal|sneak|jump|wiggle> <passes> <tag>` for
+   each gesture, then count `IPEXIT player`, `IPEXIT server exit`,
+   `Client Changed Dimension`, `stuck=true` and `Loading terrain` in
+   `logs/latest.log`.
