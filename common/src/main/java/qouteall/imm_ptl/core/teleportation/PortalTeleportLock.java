@@ -61,7 +61,13 @@ public final class PortalTeleportLock {
         Vec3 normal = planeNormal.lengthSqr() < 1.0E-8 ? new Vec3(0, 1, 0) : planeNormal.normalize();
         int side = arrivalSide >= 0 ? 1 : -1;
 
-        LOCKS.put(entity, new Lock(dimension, arrivalPoint, normal, side));
+        // The side of the plane is measured from the centre of the body, not from the eye: the eye is
+        // 0.35 block lower when the player crouches, so an eye based test changes with the pose. The
+        // arrival point is moved along the normal so that the centre sits exactly on the plane.
+        Vec3 centre = getBodyCentre(entity);
+        Vec3 planePoint = centre.subtract(normal.scale(centre.subtract(arrivalPoint).dot(normal)));
+
+        LOCKS.put(entity, new Lock(dimension, planePoint, normal, side));
         entity.setPortalCooldown(RELEASE_TICKS);
 
         IPEXIT_LOGGER.info(
@@ -89,7 +95,7 @@ public final class PortalTeleportLock {
             return entity.isOnPortalCooldown();
         }
 
-        double signedDistance = entity.getEyePosition().subtract(lock.planePoint()).dot(lock.planeNormal());
+        double signedDistance = getBodyCentre(entity).subtract(lock.planePoint()).dot(lock.planeNormal());
         boolean onArrivalSide = lock.arrivalSide() > 0
             ? signedDistance > -UNLOCK_DISTANCE
             : signedDistance < UNLOCK_DISTANCE;
@@ -102,10 +108,14 @@ public final class PortalTeleportLock {
         return true;
     }
 
+    private static Vec3 getBodyCentre(Entity entity) {
+        return entity.getBoundingBox().getCenter();
+    }
+
     private static void release(Entity entity, String reason) {
         LOCKS.remove(entity);
         IPEXIT_LOGGER.info(
-            "IPEXIT lock release entity={} reason={} eye={}", entity.getType(), reason, entity.getEyePosition()
+            "IPEXIT lock release entity={} reason={} centre={}", entity.getType(), reason, getBodyCentre(entity)
         );
     }
 
@@ -117,7 +127,7 @@ public final class PortalTeleportLock {
         if (lock == null) {
             return "cooldown=" + entity.getPortalCooldown();
         }
-        double signedDistance = entity.getEyePosition().subtract(lock.planePoint()).dot(lock.planeNormal());
+        double signedDistance = getBodyCentre(entity).subtract(lock.planePoint()).dot(lock.planeNormal());
         return "side=" + lock.arrivalSide() + " signedDistance=" + String.format("%.3f", signedDistance)
             + " cooldown=" + entity.getPortalCooldown();
     }

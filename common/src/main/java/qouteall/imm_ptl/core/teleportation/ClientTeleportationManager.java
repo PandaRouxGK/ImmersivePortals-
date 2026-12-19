@@ -77,6 +77,11 @@ public class ClientTeleportationManager {
     private static long teleportTickTimeLimit = 0;
     
     private static Vec3 lastPlayerEyePos = null;
+    /**
+     * Set when this frame found a crossing that the arrival lock refused. The frame must then keep its
+     * start point, see {@link #manageTeleportation}.
+     */
+    private static boolean crossingRefusedByLock = false;
     private static long lastRecordStableTickTime = 0;
     private static float lastRecordStablePartialTicks = 0;
     
@@ -168,6 +173,7 @@ public class ClientTeleportationManager {
         
         TeleportationUtil.Teleportation lastTeleportation = null;
         ResourceKey<Level> originalDim = client.player.level().dimension();
+        crossingRefusedByLock = false;
         
         if (lastPlayerEyePos != null) {
             for (int i = 0; i <= teleportLimitPerFrame; i++) {
@@ -206,7 +212,13 @@ public class ClientTeleportationManager {
             }
         }
         
-        lastPlayerEyePos = getPlayerEyePos(realPartialTicks);
+        // A crossing that the arrival lock refused must not be thrown away: the next frame starts on the
+        // far side of the plane, so the segment no longer goes through the portal and the crossing is
+        // lost for good (the player then walks through the portal without changing dimension). Keep the
+        // start point of this frame until the crossing is either taken or the player walks back out.
+        if (!crossingRefusedByLock) {
+            lastPlayerEyePos = getPlayerEyePos(realPartialTicks);
+        }
         lastRecordStableTickTime = StableClientTimer.getStableTickTime();
         lastRecordStablePartialTicks = StableClientTimer.getStablePartialTicks();
         
@@ -223,12 +235,6 @@ public class ClientTeleportationManager {
         Minecraft client = Minecraft.getInstance();
         LocalPlayer player = client.player;
         assert player != null;
-        
-        // a player may stand in the middle of a portal: the crossing must not fire again until he leaves the
-        // arrival zone (see PortalTeleportLock)
-        if (PortalTeleportLock.isLocked(player)) {
-            return null;
-        }
         
         Vec3 thisFrameEyePos = getPlayerEyePos(partialTicks);
         
@@ -306,6 +312,14 @@ public class ClientTeleportationManager {
         
         
         if (teleportation != null) {
+            // a player may stand in the middle of a portal: the crossing must not fire again until he leaves
+            // the arrival zone (see PortalTeleportLock). The test comes after the detection on purpose: a
+            // crossing that is found here is kept, not dropped (see manageTeleportation).
+            if (PortalTeleportLock.isLocked(player)) {
+                crossingRefusedByLock = true;
+                return null;
+            }
+
             Portal portal = teleportation.portal();
             Vec3 collidingPos = teleportation.worldCollisionPoint();
             
